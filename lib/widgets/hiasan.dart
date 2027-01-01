@@ -1,8 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../theme/warna.dart';
 import 'ikon.dart';
+import 'logo.dart';
 
 /// Lingkaran lembut berisi ikon.
 class BulatIkon extends StatelessWidget {
@@ -25,65 +25,59 @@ class BulatIkon extends StatelessWidget {
   }
 }
 
-/// Pola titik seperti jarak tanam sawit (selang-seling), dipotong mengikuti bentuk induknya.
-class PolaTitik extends StatelessWidget {
-  const PolaTitik({
+/// Bidang berwarna dengan pelepah sawit dari lambang, dipotong mengikuti bentuk induknya.
+class HiasPelepah extends StatelessWidget {
+  const HiasPelepah({
     super.key,
     this.alas = Warna.hutan,
-    this.titik = Warna.titikHutan,
-    this.jari = 3,
-    this.jarak = const Size(16, 28),
+    this.daun = Warna.daunHutan,
+    this.besar = 1.9,
+    this.letak = const Alignment(0.8, 0),
     this.child,
   });
 
   final Color alas;
-  final Color titik;
-  final double jari;
+  final Color daun;
 
-  /// Jarak antar titik: mendatar dan menurun (dua baris).
-  final Size jarak;
+  /// Lebar pelepah dibanding tinggi bidangnya. Di atas 1, ujung daunnya terpotong.
+  final double besar;
+
+  /// Letak tengah pelepah di dalam bidang.
+  final Alignment letak;
   final Widget? child;
 
   @override
   Widget build(BuildContext context) =>
-      CustomPaint(painter: _PelukisTitik(alas, titik, jari, jarak), child: child ?? const SizedBox.expand());
+      CustomPaint(painter: _PelukisPelepah(alas, daun, besar, letak), child: child ?? const SizedBox.expand());
 }
 
-class _PelukisTitik extends CustomPainter {
-  const _PelukisTitik(this.alas, this.titik, this.jari, this.jarak);
+class _PelukisPelepah extends CustomPainter {
+  const _PelukisPelepah(this.alas, this.daun, this.besar, this.letak);
 
-  final Color alas, titik;
-  final double jari;
-  final Size jarak;
+  final Color alas, daun;
+  final double besar;
+  final Alignment letak;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final tengah = letak.alongSize(size);
     canvas
+      ..save()
       ..clipRect(Offset.zero & size)
-      ..drawRect(Offset.zero & size, Paint()..color = alas);
-    final letak = <Offset>[];
-    for (var baris = 0; baris * jarak.height / 2 <= size.height + jari; baris++) {
-      final geser = baris.isOdd ? jarak.width / 2 : 0.0;
-      for (var x = geser; x <= size.width + jari; x += jarak.width) {
-        letak.add(Offset(x, baris * jarak.height / 2));
-      }
-    }
-    canvas.drawPoints(
-      ui.PointMode.points,
-      letak,
-      Paint()
-        ..color = titik
-        ..strokeWidth = jari * 2
-        ..strokeCap = StrokeCap.round,
-    );
+      ..drawRect(Offset.zero & size, Paint()..color = alas)
+      ..translate(tengah.dx, tengah.dy)
+      ..scale(size.height * besar / 110) // pelepahnya selebar 110 dari 128
+      ..translate(-64, -45.5); // tengah keenam pelepah
+    lukisPelepah(canvas, daun);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_PelukisTitik lama) =>
-      lama.alas != alas || lama.titik != titik || lama.jari != jari || lama.jarak != jarak;
+  bool shouldRepaint(_PelukisPelepah lama) =>
+      lama.alas != alas || lama.daun != daun || lama.besar != besar || lama.letak != letak;
 }
 
-/// Lingkaran berpola milik sebuah blok.
+/// Lingkaran berpelepah milik sebuah blok.
 class BulatBlok extends StatelessWidget {
   const BulatBlok(this.blokId, {super.key, this.ukuran = 46});
 
@@ -92,11 +86,11 @@ class BulatBlok extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (alas, titik) = polaBlok(blokId);
+    final (alas, daun) = warnaBlok(blokId);
     return ClipOval(
       child: SizedBox.square(
         dimension: ukuran,
-        child: PolaTitik(alas: alas, titik: titik, jari: 2.4, jarak: const Size(12, 20)),
+        child: HiasPelepah(alas: alas, daun: daun, besar: 0.7, letak: Alignment.center),
       ),
     );
   }

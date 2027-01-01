@@ -271,7 +271,7 @@ class _DashboardScreenState extends State<DashboardScreen> with IkutData {
       onTap: () => tabAktif.value = Halaman.panen,
       sudut: 22,
       potong: true,
-      child: PolaTitik(
+      child: HiasPelepah(
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Align(

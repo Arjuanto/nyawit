@@ -170,7 +170,12 @@ class _PetaBlok extends StatelessWidget {
                     for (final (i, b) in blok.indexed)
                       Expanded(
                         flex: bagian[i],
-                        child: PolaTitik(alas: polaBlok(b.id).$1, titik: polaBlok(b.id).$2),
+                        child: HiasPelepah(
+                          alas: warnaBlok(b.id).$1,
+                          daun: warnaBlok(b.id).$2.withValues(alpha: 0.4),
+                          besar: 1.3,
+                          letak: Alignment.center,
+                        ),
                       ),
                   ],
                 ),

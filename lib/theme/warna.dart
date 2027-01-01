@@ -95,9 +95,9 @@ class Warna {
   /// Latar dan isi lingkaran ikon.
   (Color, Color) rona(Rona r) => _rona[r]!;
 
-  /// Hijau tua bertitik (kartu panen, layar pembuka), sama di kedua mode.
+  /// Hijau tua berpelepah (kartu panen, layar pembuka), sama di kedua mode.
   static const hutan = Color(0xFF0E4A34);
-  static const titikHutan = Color(0xFF2E7A57);
+  static const daunHutan = Color(0xFF1D6448);
   static const teksHutan = Color(0xFFBFE3D0);
 
   static const terang = Warna._(
@@ -173,10 +173,10 @@ extension WarnaContext on BuildContext {
   Warna get warna => Theme.of(this).brightness == Brightness.dark ? Warna.gelap : Warna.terang;
 }
 
-/// Pola tiap blok, supaya mudah dikenali di semua layar. Tetap sama walau daftar blok berubah.
-(Color, Color) polaBlok(int? id) => _polaBlok[((id ?? 1) - 1) % _polaBlok.length];
+/// Warna alas dan daun tiap blok, supaya mudah dikenali di semua layar. Tetap sama walau daftar blok berubah.
+(Color, Color) warnaBlok(int? id) => _warnaBlok[((id ?? 1) - 1) % _warnaBlok.length];
 
-const _polaBlok = [
+const _warnaBlok = [
   (Color(0xFF0E4A34), Color(0xFF5DB98C)),
   (Color(0xFF0B7A4B), Color(0xFF8FDDB6)),
   (Color(0xFF3F9A6E), Color(0xFFD3F1E1)),

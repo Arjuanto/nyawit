@@ -38,6 +38,30 @@ class LogoBulat extends StatelessWidget {
 
 const alasLogo = Color(0xFF17452A);
 
+const _pelepah = [
+  'M64 58C67 38 57 17 37 9C46 23 51 41 64 58Z',
+  'M64 58C55 33 30 24 9 42C29 39 48 44 64 58Z',
+  'M64 58C44 47 19 54 13 82C26 67 44 60 64 58Z',
+];
+
+/// Melukis keenam pelepah lambang, pada bidang 128 x 128.
+void lukisPelepah(Canvas canvas, Color warna) {
+  final cat = Paint()..color = warna;
+  void separuh() {
+    for (final p in _pelepah) {
+      canvas.drawPath(pathSvg(p), cat);
+    }
+  }
+
+  separuh();
+  canvas
+    ..save()
+    ..translate(128, 0)
+    ..scale(-1, 1);
+  separuh();
+  canvas.restore();
+}
+
 class PelukisLogo extends CustomPainter {
   const PelukisLogo({
     this.daun = const Color(0xFF8FD07C),
@@ -48,29 +72,13 @@ class PelukisLogo extends CustomPainter {
 
   final Color daun, batang, buah, alas;
 
-  static const _pelepah = [
-    'M64 58C67 38 57 17 37 9C46 23 51 41 64 58Z',
-    'M64 58C55 33 30 24 9 42C29 39 48 44 64 58Z',
-    'M64 58C44 47 19 54 13 82C26 67 44 60 64 58Z',
-  ];
   static const _letakBuah = [Offset(53, 66), Offset(75, 66), Offset(64, 83)];
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 128);
     canvas.drawPath(pathSvg('M58 78L55 121H73L70 78Z'), Paint()..color = batang);
-    final catDaun = Paint()..color = daun;
-    for (final p in _pelepah) {
-      canvas.drawPath(pathSvg(p), catDaun);
-    }
-    canvas
-      ..save()
-      ..translate(128, 0)
-      ..scale(-1, 1);
-    for (final p in _pelepah) {
-      canvas.drawPath(pathSvg(p), catDaun);
-    }
-    canvas.restore();
+    lukisPelepah(canvas, daun);
     for (final o in _letakBuah) {
       canvas.drawCircle(o, 11, Paint()..color = buah);
       canvas.drawCircle(

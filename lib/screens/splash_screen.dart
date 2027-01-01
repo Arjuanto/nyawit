@@ -87,7 +87,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               borderRadius: BorderRadius.vertical(top: Radius.circular(40)),
               child: SizedBox(
                 height: 190,
-                child: PolaTitik(alas: Color(0xFF0A3A29), titik: Warna.titikHutan, jari: 4),
+                child: HiasPelepah(alas: Color(0xFF0A3A29), besar: 2.2, letak: Alignment(0, 0.5)),
               ),
             ),
           ],

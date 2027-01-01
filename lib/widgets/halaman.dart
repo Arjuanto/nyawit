@@ -244,7 +244,7 @@ class DuaAngka extends StatelessWidget {
   }
 }
 
-/// Tampilan saat belum ada isi: pola kebun, kalimat singkat, dan satu tombol.
+/// Tampilan saat belum ada isi: pelepah sawit, kalimat singkat, dan satu tombol.
 class Hampa extends StatelessWidget {
   const Hampa({
     super.key,
@@ -275,8 +275,9 @@ class Hampa extends StatelessWidget {
         ClipOval(
           child: SizedBox.square(
             dimension: 172,
-            child: PolaTitik(
-              jari: 4,
+            child: HiasPelepah(
+              besar: 1,
+              letak: Alignment.center,
               child: Center(
                 child: Container(
                   width: 84,

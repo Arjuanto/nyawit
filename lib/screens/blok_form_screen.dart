@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../database/database_helper.dart';
 import '../models/blok.dart';
@@ -226,15 +225,13 @@ class _BlokFormScreenState extends State<BlokFormScreen> {
     );
   }
 
-  /// Pola titik yang makin rapat bila pohonnya makin banyak per hektar.
+  /// Jumlah pohon per hektar, terhitung selagi luas dan jumlah pohon diisi.
   Widget _kerapatan() {
     final luas = parseAngka(_luas.text) ?? 0, pohon = parseRupiah(_pohon.text) ?? 0;
     final rapat = luas > 0 && pohon > 0 ? pohon / luas : 0.0;
-    final jarak = rapat == 0 ? 16.0 : (16 * math.sqrt(136 / rapat)).clamp(11.0, 30.0);
     return ClipRRect(
       borderRadius: BorderRadius.circular(26),
-      child: PolaTitik(
-        jarak: Size(jarak, jarak * 1.75),
+      child: HiasPelepah(
         child: Container(
           constraints: const BoxConstraints(minHeight: 132),
           padding: const EdgeInsets.all(14),
