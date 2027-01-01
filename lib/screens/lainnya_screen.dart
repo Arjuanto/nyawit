@@ -86,7 +86,7 @@ class _LainnyaScreenState extends State<LainnyaScreen> {
                       'Nyawit $versiNyawit',
                       style: huruf(21, berat: tebal, warna: w.tinta),
                     ),
-                    Text('Data tersimpan di HP ini, tanpa internet', style: huruf(15, warna: w.redup)),
+                    Text('Catatan hanya tersimpan di HP ini', style: huruf(15, warna: w.redup)),
                   ],
                 ),
               ),

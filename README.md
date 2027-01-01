@@ -17,9 +17,10 @@
 - **Pengingat**: notifikasi untuk mencatat panen dan pengeluaran.
 - **Backup & restore**: satu file berisi semua data dan foto, backup otomatis terjadwal, daftar backup di HP, dan pembatalan restore.
 - **Export CSV**: siap dibuka di Excel (pemisah titik koma).
+- **Pembaruan otomatis**: versi baru dari halaman Releases diunduh lewat Wi-Fi dan dipasang saat aplikasi ditutup.
 - Mode gelap.
 
-Semua data tersimpan di HP (SQLite), tanpa akun dan tanpa internet.
+Semua catatan hanya tersimpan di HP (SQLite), tanpa akun. Internet hanya dipakai untuk mengecek dan mengunduh versi baru.
 
 ## Instal
 

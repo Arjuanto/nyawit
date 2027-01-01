@@ -89,6 +89,7 @@ Future<bool> tanya(
   Gambar ikon = Gambar.hapus,
   Rona rona = Rona.merah,
   JenisTombol jenis = JenisTombol.bahaya,
+  String batal = 'Batal',
   Widget? ringkasan,
 }) async {
   final hasil = await bukaLembar<bool>(context, (context) {
@@ -125,7 +126,7 @@ Future<bool> tanya(
       ],
       kaki: [
         Tombol(aksi, jenis: jenis, onTap: () => Navigator.pop(context, true)),
-        Tombol('Batal', jenis: JenisTombol.lembut, onTap: () => Navigator.pop(context, false)),
+        Tombol(batal, jenis: JenisTombol.lembut, onTap: () => Navigator.pop(context, false)),
       ],
     );
   });

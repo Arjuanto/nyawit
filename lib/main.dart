@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'database/database_helper.dart';
@@ -5,10 +6,12 @@ import 'screens/backup_screen.dart';
 import 'screens/blok_screen.dart';
 import 'screens/catat_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/lainnya_screen.dart';
 import 'screens/panen_screen.dart';
 import 'screens/pengeluaran_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/notification_service.dart';
+import 'services/pembaruan_service.dart';
 import 'theme/tema.dart';
 import 'theme/warna.dart';
 import 'utils/galat.dart';
@@ -80,11 +83,88 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  AppLifecycleListener? _siklus;
+
   @override
   void initState() {
     super.initState();
     // After the first frame, so the snackbar has a Scaffold; not awaited by startup.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _backupOtomatis());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _backupOtomatis();
+      if (!Platform.isAndroid || !mounted) return;
+      // Mulai dari sini saja, supaya backup tidak terputus oleh pemasangan.
+      _siklus = AppLifecycleListener(onPause: _pasangSaatDitutup);
+      await _perbarui().catchError((Object e) => debugPrint('Pembaruan gagal: $e'));
+    });
+  }
+
+  @override
+  void dispose() {
+    _siklus?.dispose();
+    super.dispose();
+  }
+
+  /// Memasang menutup aplikasi, jadi hanya dari layar utama. Membuka kamera dari formulir juga memicu onPause.
+  void _pasangSaatDitutup() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    PembaruanService.instance.pasang(diam: true).catchError((Object e) => debugPrint('Pembaruan gagal: $e'));
+  }
+
+  Future<void> _perbarui() async {
+    final layanan = PembaruanService.instance;
+    final rilis = await layanan.terbaru(versiNyawit);
+    var keadaan = await layanan.keadaan(rilis?.versi);
+    if (rilis == null) return;
+
+    Future<bool> tawarkan(Langkah langkah, String judul, String isi, String aksi) async =>
+        await layanan.bolehTanya(langkah) &&
+        mounted &&
+        await tanya(
+          context,
+          judul: judul,
+          isi: isi,
+          aksi: aksi,
+          batal: 'Nanti saja',
+          ikon: Gambar.unduh,
+          rona: Rona.hijau,
+          jenis: JenisTombol.utama,
+        );
+
+    if (keadaan.langkah == Langkah.mintaIzin) {
+      if (!await tawarkan(
+        Langkah.mintaIzin,
+        'Nyawit ${rilis.versi} sudah ada',
+        'Izinkan Nyawit memasang pembaruannya. Cukup sekali, dan semua catatanmu tetap ada.',
+        'Buka izin',
+      )) {
+        return;
+      }
+      await layanan.bukaIzin();
+      keadaan = await layanan.keadaan(rilis.versi);
+    }
+    switch (keadaan.langkah) {
+      case Langkah.unduh:
+        await layanan.unduh(rilis, kuota: false);
+      case Langkah.tanyaKuota:
+        if (await tawarkan(
+          Langkah.tanyaKuota,
+          'Nyawit ${rilis.versi} sudah ada',
+          'Unduhannya ${rilis.ukuran} dan akan memakai kuota. Di Wi-Fi, pembaruan terunduh sendiri.',
+          'Unduh ${rilis.ukuran}',
+        )) {
+          await layanan.unduh(rilis, kuota: true);
+        }
+      case Langkah.tanyaPasang:
+        if (await tawarkan(
+          Langkah.tanyaPasang,
+          'Nyawit ${rilis.versi} siap dipasang',
+          'Aplikasi tertutup sebentar. Semua catatanmu tetap ada.',
+          'Perbarui sekarang',
+        )) {
+          await layanan.pasang(diam: false);
+        }
+      case Langkah.mintaIzin || Langkah.tunggu:
+    }
   }
 
   Future<void> _backupOtomatis() async {
