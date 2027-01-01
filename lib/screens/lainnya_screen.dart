@@ -18,7 +18,7 @@ import 'notifikasi_screen.dart';
 import 'tren_screen.dart';
 
 /// Sama dengan `version` di pubspec.yaml; dijaga oleh test/versi_test.dart.
-const versiNyawit = '2.0.0';
+const versiNyawit = '2.0.1';
 
 /// Pintu ke semua layar di luar empat tab utama.
 class LainnyaScreen extends StatefulWidget {
