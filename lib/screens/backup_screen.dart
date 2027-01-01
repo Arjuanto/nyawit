@@ -1,514 +1,417 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../database/database_helper.dart';
+import '../models/saringan.dart';
+import '../theme/tema.dart';
 import '../theme/warna.dart';
 import '../utils/galat.dart';
+import '../utils/ikut_data.dart';
+import '../utils/tanggal.dart';
+import '../widgets/halaman.dart';
+import '../widgets/hiasan.dart';
+import '../widgets/ikon.dart';
+import '../widgets/lembar.dart';
+import '../widgets/tombol.dart';
 
+/// Memilih file backup dari HP atau Drive, lalu memulihkannya setelah ditanya.
+Future<void> pulihkanDariFile(BuildContext context) async {
+  final String? path;
+  try {
+    path = (await FilePicker.platform.pickFiles())?.files.single.path;
+  } on PlatformException {
+    // Misalnya file Drive yang belum terunduh saat tidak ada internet.
+    if (context.mounted) pesan(context, 'File tidak bisa dibuka. Unduh dulu ke HP, lalu pilih lagi.', galat: true);
+    return;
+  }
+  if (path != null && context.mounted) await _pulihkan(context, path, 'file ${p.basename(path)}');
+}
+
+Future<void> _pulihkan(BuildContext context, String path, String sebutan) async {
+  final yakin = await tanya(
+    context,
+    judul: 'Pulihkan data dari backup ini?',
+    isi: 'Data sekarang diganti dengan isi $sebutan. Kalau salah file, restore bisa dibatalkan dari layar Backup.',
+    aksi: 'Pulihkan data',
+    ikon: Gambar.urungkan,
+    rona: Rona.biru,
+    jenis: JenisTombol.utama,
+  );
+  if (!yakin || !context.mounted) return;
+  final berhasil = await tunggu(context, 'Gagal restore', () async {
+    await DatabaseHelper.instance.restoreFrom(path);
+    await _ikutiDataBaru();
+    return true;
+  });
+  if (berhasil == true && context.mounted) pesan(context, 'Data berhasil dipulihkan');
+}
+
+/// Periode dan saringan yang dipilih untuk data lama belum tentu cocok dengan data yang baru dipulihkan.
+Future<void> _ikutiDataBaru() async {
+  saringanPanen.value = const Saringan();
+  saringanPengeluaran.value = const Saringan();
+  periodeAktif.value = await periodeMula();
+}
+
+/// Backup, restore, dan export CSV.
 class BackupScreen extends StatefulWidget {
-  final VoidCallback? onRestored;
-
-  const BackupScreen({super.key, this.onRestored});
+  const BackupScreen({super.key});
 
   @override
   State<BackupScreen> createState() => _BackupScreenState();
 }
 
-class _BackupScreenState extends State<BackupScreen> {
-  var _backups = DatabaseHelper.instance.daftarBackup();
-  var _galat = DatabaseHelper.instance.galatBackupOtomatis();
-  int? _jumlahDisimpan;
-  int? _intervalOtomatis;
+class _BackupScreenState extends State<BackupScreen> with IkutData {
+  final _db = DatabaseHelper.instance;
+
+  List<File>? _backup;
+  String? _galat;
+  int _simpan = 5;
+  int _otomatis = 0;
+
+  /// Kapan restore terakhir dijalankan, selama masih bisa dibatalkan.
+  DateTime? _restore;
 
   @override
-  void initState() {
-    super.initState();
-    DatabaseHelper.instance.jumlahBackupDisimpan().then((n) {
-      if (mounted) setState(() => _jumlahDisimpan = n);
-    });
-    DatabaseHelper.instance.intervalBackupOtomatis().then((n) {
-      if (mounted) setState(() => _intervalOtomatis = n);
-    });
-  }
-
-  Future<void> _ubahIntervalOtomatis(int hari) async {
-    await DatabaseHelper.instance.setIntervalBackupOtomatis(hari);
-    if (mounted) setState(() => _intervalOtomatis = hari);
-  }
-
-  Future<void> _ubahJumlahDisimpan(int jumlah) async {
-    final terhapus = (await _backups).length - jumlah;
-    if (terhapus > 0 && mounted) {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Kurangi Backup Tersimpan'),
-          content: Text('$terhapus backup terlama akan dihapus dari HP. Lanjutkan?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Hapus'),
-            ),
-          ],
-        ),
-      );
-      if (confirm != true) return;
-    }
-    await DatabaseHelper.instance.setJumlahBackupDisimpan(jumlah);
+  Future<void> muat() async {
+    // Folder backup bisa gagal dibuat saat penyimpanan penuh. Layar ini tetap harus terbuka.
+    final backup = await _db.daftarBackup().onError((_, _) => []);
+    final galat = await _db.galatBackupOtomatis();
+    final simpan = await _db.jumlahBackupDisimpan();
+    final otomatis = await _db.intervalBackupOtomatis();
+    final restore = await _db.waktuCadanganRestore();
     if (!mounted) return;
     setState(() {
-      _jumlahDisimpan = jumlah;
-      _backups = DatabaseHelper.instance.daftarBackup();
+      _backup = backup;
+      _galat = galat;
+      _simpan = simpan;
+      _otomatis = otomatis;
+      _restore = restore;
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Backup & Export', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: theme.colorScheme.surface,
-        surfaceTintColor: Colors.transparent,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // === PERINGATAN BACKUP OTOMATIS GAGAL ===
-          FutureBuilder<String?>(
-            future: _galat,
-            builder: (context, snap) {
-              final galat = snap.data;
-              if (galat == null) return const SizedBox.shrink();
-              return Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.errorContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.warning_amber_rounded, color: theme.colorScheme.onErrorContainer),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Backup otomatis terakhir gagal',
-                              style: TextStyle(fontWeight: FontWeight.w600, color: theme.colorScheme.onErrorContainer)),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${pesanGalat(galat)}\n\nTekan "Backup Data" untuk mencoba lagi.',
-                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onErrorContainer),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-
-          // === BACKUP SECTION ===
-          Text('Backup Database', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text('Simpan atau pulihkan seluruh data aplikasi', style: theme.textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 12),
-
-          _ActionCard(
-            icon: Icons.backup,
-            warna: Colors.blue,
-            title: 'Backup Data',
-            subtitle: 'Simpan semua data dan foto dalam satu file',
-            onTap: () => _backupDatabase(context),
-          ),
-          const SizedBox(height: 8),
-          _ActionCard(
-            icon: Icons.restore,
-            warna: Colors.orange,
-            title: 'Restore Data',
-            subtitle: 'Pilih file backup dari folder HP, Drive, atau WhatsApp',
-            onTap: () => _restoreDatabase(context),
-          ),
-          FutureBuilder<DateTime?>(
-            future: DatabaseHelper.instance.waktuCadanganRestore(),
-            builder: (context, snap) {
-              final waktu = snap.data;
-              if (waktu == null) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: _ActionCard(
-                  icon: Icons.undo,
-                  warna: Colors.blueGrey,
-                  title: 'Batalkan Restore Terakhir',
-                  subtitle: 'Kembalikan data seperti sebelum restore ${_formatWaktu(waktu)}',
-                  onTap: () => _batalkanRestore(context),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.info_outline, size: 16, color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Simpan file backup di Drive atau kirim ke diri sendiri, supaya data aman kalau HP hilang atau rusak.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 28),
-
-          // === BACKUP TERSIMPAN ===
-          Text('Backup Tersimpan di HP', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text('Ketuk untuk restore, atau tekan ikon tempat sampah untuk menghapus.',
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Backup otomatis', style: theme.textTheme.bodyMedium),
-                    Text('Dibuat saat aplikasi dibuka',
-                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-              if (_intervalOtomatis != null)
-                DropdownButton<int>(
-                  value: DatabaseHelper.pilihanBackupOtomatis.containsKey(_intervalOtomatis) ? _intervalOtomatis : 0,
-                  underline: const SizedBox.shrink(),
-                  borderRadius: BorderRadius.circular(12),
-                  items: [
-                    for (final e in DatabaseHelper.pilihanBackupOtomatis.entries)
-                      DropdownMenuItem(value: e.key, child: Text(e.value)),
-                  ],
-                  onChanged: (n) {
-                    if (n != null && n != _intervalOtomatis) _ubahIntervalOtomatis(n);
-                  },
-                ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(child: Text('Jumlah backup disimpan', style: theme.textTheme.bodyMedium)),
-              if (_jumlahDisimpan != null)
-                DropdownButton<int>(
-                  value: _jumlahDisimpan,
-                  underline: const SizedBox.shrink(),
-                  borderRadius: BorderRadius.circular(12),
-                  items: [
-                    for (final n in DatabaseHelper.pilihanJumlahBackup)
-                      DropdownMenuItem(value: n, child: Text('$n terakhir')),
-                  ],
-                  onChanged: (n) {
-                    if (n != null && n != _jumlahDisimpan) _ubahJumlahDisimpan(n);
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          FutureBuilder<List<File>>(
-            future: _backups,
-            builder: (context, snap) {
-              final files = snap.data ?? const <File>[];
-              if (files.isEmpty) {
-                return Text(
-                  snap.connectionState == ConnectionState.done ? 'Belum ada. Tekan "Backup Data" untuk membuat.' : '',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                );
-              }
-              return Card(
-                margin: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    for (final (i, file) in files.indexed) ...[
-                      if (i > 0) const Divider(height: 1, indent: 56),
-                      ListTile(
-                        leading: Icon(Icons.history, color: theme.colorScheme.onSurfaceVariant),
-                        title: Text(
-                          _judulBackup(file),
-                          style: const TextStyle(fontWeight: FontWeight.w500),
-                        ),
-                        subtitle: Text(i == 0 ? 'Terbaru · ${_ukuran(file)}' : _ukuran(file)),
-                        trailing: IconButton(
-                          tooltip: 'Hapus backup',
-                          icon: Icon(Icons.delete_outline, color: theme.colorScheme.onSurfaceVariant),
-                          onPressed: () => _hapusBackup(context, file),
-                        ),
-                        onTap: () => _restoreDatabase(context, path: file.path),
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
-
-          const SizedBox(height: 28),
-
-          // === EXPORT SECTION ===
-          Text('Export CSV', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text('Export data ke format CSV untuk dibuka di Excel', style: theme.textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 12),
-
-          _ActionCard(
-            icon: Icons.agriculture,
-            warna: Colors.green,
-            title: 'Export Hasil Panen',
-            subtitle: 'Semua data panen dalam format CSV',
-            onTap: () => _exportPanenCsv(context),
-          ),
-          const SizedBox(height: 8),
-          _ActionCard(
-            icon: Icons.account_balance_wallet,
-            warna: Colors.red,
-            title: 'Export Pengeluaran',
-            subtitle: 'Semua data pengeluaran dalam format CSV',
-            onTap: () => _exportPengeluaranCsv(context),
-          ),
-        ],
-      ),
-    );
+  Future<void> _buatBackup() async {
+    final path = await tunggu(context, 'Gagal backup', _db.createBackupFile);
+    await muat();
+    if (path != null) await Share.shareXFiles([XFile(path)], text: 'Backup Nyawit');
   }
 
-  /// Runs [task] behind a blocking spinner; returns its result, or null after showing [gagal].
-  Future<T?> _denganLoading<T>(BuildContext context, String gagal, Future<T> Function() task) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-    T? hasil;
-    Object? galat;
-    try {
-      hasil = await task();
-    } catch (e) {
-      galat = e;
+  Future<void> _ubahOtomatis(int hari) async {
+    await _db.setIntervalBackupOtomatis(hari);
+    await muat();
+  }
+
+  Future<void> _ubahSimpan(int jumlah) async {
+    final terhapus = _backup!.length - jumlah;
+    if (terhapus > 0) {
+      final yakin = await tanya(
+        context,
+        judul: 'Simpan $jumlah backup saja?',
+        isi: '$terhapus backup terlama akan dihapus dari HP.',
+        aksi: 'Hapus $terhapus backup',
+      );
+      if (!yakin) return;
     }
-    if (!context.mounted) return hasil;
-    Navigator.pop(context); // close the spinner
-    if (galat != null) {
-      _showSnackBar(context, '$gagal: ${pesanGalat(galat)}', isError: true);
-    }
-    return hasil;
+    await _db.setJumlahBackupDisimpan(jumlah);
+    await muat();
   }
 
-  Future<void> _backupDatabase(BuildContext context) async {
-    final path = await _denganLoading(context, 'Gagal backup', DatabaseHelper.instance.createBackupFile);
-    if (path == null) return;
-    setState(() {
-      _backups = DatabaseHelper.instance.daftarBackup();
-      _galat = DatabaseHelper.instance.galatBackupOtomatis(); // cleared by the successful backup
-    });
-    await Share.shareXFiles([XFile(path)], text: 'Backup Nyawit');
-  }
-
-  /// Restores [path] when given (saved backup), otherwise asks the user to pick a file.
-  Future<void> _restoreDatabase(BuildContext context, {String? path}) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Restore Data'),
-        content: const Text(
-          'Data saat ini akan diganti dengan isi file backup.\n\n'
-          'Kalau salah file, restore bisa dibatalkan dari layar ini.\n\n'
-          'Lanjutkan?',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.orange),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
+  Future<void> _hapusBackup(File file) async {
+    final waktu = DatabaseHelper.waktuBackup(file);
+    final yakin = await tanya(
+      context,
+      judul: 'Hapus backup ${waktu == null ? 'ini' : tanggalSingkat(waktu)}?',
+      isi: 'Data di aplikasi tidak berubah. Salinan di Drive atau WhatsApp juga tidak ikut terhapus.',
+      aksi: 'Hapus backup',
     );
-    if (confirm != true) return;
-
-    final sourcePath = path ?? (await FilePicker.platform.pickFiles())?.files.single.path;
-    if (sourcePath == null || !context.mounted) return;
-
-    final ok = await _denganLoading(context, 'Gagal restore', () async {
-      await DatabaseHelper.instance.restoreFrom(sourcePath);
-      return true;
-    });
-    if (ok == true && context.mounted) {
-      _showSnackBar(context, 'Data berhasil dipulihkan');
-      widget.onRestored?.call();
-      Navigator.pop(context);
-    }
-  }
-
-  Future<void> _hapusBackup(BuildContext context, File file) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Backup'),
-        content: Text(
-          'Hapus backup ${_judulBackup(file)} dari HP?\n\n'
-          'Data di aplikasi tidak berubah. Salinan yang sudah dibagikan ke Drive atau WhatsApp juga tidak ikut terhapus.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
+    if (!yakin) return;
     try {
       await file.delete();
     } catch (e) {
-      if (context.mounted) _showSnackBar(context, 'Gagal menghapus backup: $e', isError: true);
+      if (mounted) pesan(context, 'Gagal menghapus backup: ${pesanGalat(e)}', galat: true);
     }
-    if (mounted) setState(() => _backups = DatabaseHelper.instance.daftarBackup());
+    await muat();
   }
 
-  String _judulBackup(File f) {
-    final w = DatabaseHelper.waktuBackup(f);
-    return w == null ? 'Backup' : _formatWaktu(w);
+  Future<void> _batalkanRestore() async {
+    final yakin = await tanya(
+      context,
+      judul: 'Kembali ke data sebelum restore?',
+      isi:
+          'Data hasil restore akan diganti. Kalau berubah pikiran, data itu masih bisa dipulihkan lagi dari file backup-nya.',
+      aksi: 'Kembalikan data lama',
+      ikon: Gambar.urungkan,
+      rona: Rona.kuning,
+      jenis: JenisTombol.utama,
+    );
+    if (!yakin || !mounted) return;
+    final berhasil = await tunggu(context, 'Gagal mengembalikan data', () async {
+      await _db.batalkanRestore();
+      await _ikutiDataBaru();
+      return true;
+    });
+    if (berhasil == true && mounted) pesan(context, 'Data sebelum restore berhasil dikembalikan');
   }
 
-  String _ukuran(File f) {
+  Future<void> _export(String nama, String teks, Future<String> Function() isi) async {
+    final path = await tunggu(context, 'Gagal export', () async {
+      final file = File('${(await getTemporaryDirectory()).path}/$nama');
+      await file.writeAsString(await isi());
+      return file.path;
+    });
+    if (path != null) await Share.shareXFiles([XFile(path)], text: teks);
+  }
+
+  static String _waktu(File f) {
+    final t = DatabaseHelper.waktuBackup(f);
+    return t == null ? 'Backup' : waktuLengkap(t);
+  }
+
+  static String _ukuran(File f) {
     final mb = f.lengthSync() / (1024 * 1024);
     return mb < 1 ? '${(mb * 1024).toStringAsFixed(0)} KB' : '${mb.toStringAsFixed(1).replaceAll('.', ',')} MB';
   }
 
-  static const _bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-
-  String _formatWaktu(DateTime t) =>
-      '${t.day} ${_bulan[t.month - 1]} ${t.year}, ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
-  Future<void> _batalkanRestore(BuildContext context) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Batalkan Restore'),
-        content: const Text(
-          'Data sekarang (hasil restore) akan diganti dengan data sebelum restore.\n\n'
-          'Data hasil restore bisa dipulihkan lagi dari file backup-nya.\n\n'
-          'Lanjutkan?',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Kembalikan')),
-        ],
-      ),
-    );
-    if (confirm != true || !context.mounted) return;
-
-    final ok = await _denganLoading(context, 'Gagal mengembalikan data', () async {
-      await DatabaseHelper.instance.batalkanRestore();
-      return true;
-    });
-    if (ok == true && context.mounted) {
-      _showSnackBar(context, 'Data sebelum restore berhasil dikembalikan');
-      widget.onRestored?.call();
-      Navigator.pop(context);
-    }
-  }
-
-  Future<void> _exportPanenCsv(BuildContext context) async {
-    final path = await _denganLoading(context, 'Gagal export', () async {
-      final file = File('${(await getTemporaryDirectory()).path}/nyawit_panen.csv');
-      await file.writeAsString(await DatabaseHelper.instance.exportPanenCsv());
-      return file.path;
-    });
-    if (path != null) await Share.shareXFiles([XFile(path)], text: 'Export Hasil Panen');
-  }
-
-  Future<void> _exportPengeluaranCsv(BuildContext context) async {
-    final path = await _denganLoading(context, 'Gagal export', () async {
-      final file = File('${(await getTemporaryDirectory()).path}/nyawit_pengeluaran.csv');
-      await file.writeAsString(await DatabaseHelper.instance.exportPengeluaranCsv());
-      return file.path;
-    });
-    if (path != null) await Share.shareXFiles([XFile(path)], text: 'Export Pengeluaran');
-  }
-
-  void _showSnackBar(BuildContext context, String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red : null,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-  }
-}
-
-class _ActionCard extends StatelessWidget {
-  final IconData icon;
-  final MaterialColor warna;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _ActionCard({
-    required this.icon,
-    required this.warna,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: warna.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: warnaTeks(context, warna), size: 24),
+    final backup = _backup;
+    return Scaffold(
+      appBar: kepalaLayar(context, 'Backup & Export'),
+      body: backup == null
+          ? null
+          : DuaLapis(
+              atas: _atas(backup.firstOrNull),
+              jarak: const EdgeInsets.fromLTRB(16, 22, 16, 28),
+              bawah: _bawah(backup),
+            ),
+    );
+  }
+
+  Widget _atas(File? terakhir) {
+    final w = context.warna;
+    final galat = _galat;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          if (galat != null)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: w.rona(Rona.merah).$1, borderRadius: BorderRadius.circular(24)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  Ikon(Gambar.awas, warna: w.rona(Rona.merah).$2, tebal: 2),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          'Backup otomatis terakhir gagal',
+                          style: huruf(16, berat: tebal, warna: w.rona(Rona.merah).$2),
+                        ),
+                        Text(pesanGalat(galat), style: huruf(15, warna: w.tinta, tinggi: 1.45)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 16),
+            ),
+          Row(
+            spacing: 16,
+            children: [
+              BulatIkon(
+                galat != null
+                    ? Gambar.awas
+                    : terakhir == null
+                    ? Gambar.awan
+                    : Gambar.centang,
+                rona: galat != null
+                    ? Rona.merah
+                    : terakhir == null
+                    ? Rona.kuning
+                    : Rona.hijau,
+                ukuran: 68,
+              ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                    const SizedBox(height: 2),
-                    Text(subtitle, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                    Text('Backup terakhir', style: huruf(15, warna: w.redup)),
+                    AngkaBesar(terakhir == null ? 'Belum ada' : _waktu(terakhir), ukuran: 23),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ],
+          ),
+          Tombol(galat != null ? 'Coba backup lagi' : 'Backup sekarang', ikon: Gambar.awan, onTap: _buatBackup),
+          Text(
+            'Simpan juga di Drive atau kirim ke diri sendiri, supaya data aman kalau HP hilang atau rusak.',
+            style: huruf(15, warna: w.redup, tinggi: 1.45),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bawah(List<File> backup) {
+    final w = context.warna;
+    Widget judul(String teks, String ket) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 22, 4, 14),
+      child: JudulBagian(teks, ket: ket),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_restore != null) ...[
+          Ketuk(
+            onTap: _batalkanRestore,
+            latar: w.kartu,
+            sudut: 26,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              child: Row(
+                spacing: 14,
+                children: [
+                  const BulatIkon(Gambar.urungkan, rona: Rona.biru),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Batalkan restore terakhir',
+                          style: huruf(16, berat: sedang, warna: w.tinta),
+                        ),
+                        Text('Ke data sebelum ${waktuLengkap(_restore!)}', style: huruf(14, warna: w.redup)),
+                      ],
+                    ),
+                  ),
+                  Ikon(Gambar.kanan, ukuran: 20, warna: w.redup, tebal: 2),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: w.kartu, borderRadius: BorderRadius.circular(26)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Backup otomatis',
+                style: huruf(16, berat: sedang, warna: w.tinta),
+              ),
+              Text('Dibuat saat aplikasi dibuka', style: huruf(14, warna: w.redup)),
+              const SizedBox(height: 10),
+              KisiCip(pilihan: DatabaseHelper.pilihanBackupOtomatis, dipilih: _otomatis, onPilih: _ubahOtomatis),
+              const SizedBox(height: 18),
+              Text(
+                'Jumlah disimpan di HP',
+                style: huruf(16, berat: sedang, warna: w.tinta),
+              ),
+              const SizedBox(height: 10),
+              KisiCip(
+                pilihan: {for (final n in DatabaseHelper.pilihanJumlahBackup) n: '$n'},
+                dipilih: _simpan,
+                onPilih: _ubahSimpan,
+              ),
             ],
           ),
         ),
-      ),
+        judul('Backup di HP ini', backup.isEmpty ? 'Belum ada' : 'Ketuk salah satu untuk memulihkan data'),
+        if (backup.isNotEmpty) ...[
+          Material(
+            color: w.kartu,
+            borderRadius: BorderRadius.circular(26),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Column(children: [for (final (i, f) in backup.indexed) _barisBackup(f, terbaru: i == 0)]),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        Tombol(
+          'Pilih file dari HP atau Drive',
+          jenis: JenisTombol.kartu,
+          ikon: Gambar.berkas,
+          onTap: () => pulihkanDariFile(context),
+        ),
+        judul('Buka di Excel', 'Semua catatan dalam file CSV'),
+        Row(
+          spacing: 10,
+          children: [
+            Expanded(
+              child: TombolPendek(
+                'Panen',
+                ikon: Gambar.unduh,
+                onTap: () => _export('nyawit_panen.csv', 'Export Hasil Panen', _db.exportPanenCsv),
+              ),
+            ),
+            Expanded(
+              child: TombolPendek(
+                'Pengeluaran',
+                ikon: Gambar.unduh,
+                onTap: () => _export('nyawit_pengeluaran.csv', 'Export Pengeluaran', _db.exportPengeluaranCsv),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _barisBackup(File f, {required bool terbaru}) {
+    final w = context.warna;
+    return Row(
+      children: [
+        Expanded(
+          child: Ketuk(
+            onTap: () => _pulihkan(context, f.path, 'backup ${_waktu(f)}'),
+            sudut: 0,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 0, 10),
+              child: Row(
+                spacing: 14,
+                children: [
+                  const BulatIkon(Gambar.jam, rona: Rona.netral, ukuran: 44),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _waktu(f),
+                          style: huruf(16, berat: sedang, warna: w.tinta),
+                        ),
+                        Text('${terbaru ? 'Terbaru, ' : ''}${_ukuran(f)}', style: huruf(14, warna: w.redup)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: TombolIkon(
+            Gambar.hapus,
+            label: 'Hapus backup ${_waktu(f)}',
+            warna: w.redup,
+            onTap: () => _hapusBackup(f),
+          ),
+        ),
+      ],
     );
   }
 }

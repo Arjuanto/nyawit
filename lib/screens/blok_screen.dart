@@ -1,296 +1,246 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../utils/angka.dart';
 import '../database/database_helper.dart';
-import '../models/blok.dart';
-import '../widgets/foto_picker.dart';
-import '../widgets/foto_gallery.dart';
-import '../widgets/transaksi_card.dart';
+import '../models/ringkasan_blok.dart';
+import '../theme/tema.dart';
+import '../theme/warna.dart';
+import '../utils/angka.dart';
+import '../utils/ikut_data.dart';
+import '../widgets/halaman.dart';
+import '../widgets/hiasan.dart';
+import '../widgets/ikon.dart';
+import '../widgets/kalender.dart';
+import '../widgets/pilih_blok.dart';
+import '../widgets/tombol.dart';
+import 'blok_form_screen.dart';
 import 'detail_blok_screen.dart';
+import 'grafik_blok_screen.dart';
 
+/// Tab Blok: luas seluruh kebun, lalu hasil per hektar tiap blok.
 class BlokScreen extends StatefulWidget {
   const BlokScreen({super.key});
 
   @override
-  State<BlokScreen> createState() => BlokScreenState();
+  State<BlokScreen> createState() => _BlokScreenState();
 }
 
-class BlokScreenState extends State<BlokScreen> {
-  final _dbHelper = DatabaseHelper.instance;
-  List<Blok> _blokList = [];
+class _BlokScreenState extends State<BlokScreen> with IkutData {
+  List<RingkasanBlok>? _blok;
 
   @override
-  void initState() {
-    super.initState();
-    refreshData();
+  Future<void> muat() async {
+    final p = periodeAktif.value;
+    final blok =
+        (await DatabaseHelper.instance.getRingkasanPerBlok(
+            dari: p.batasDari,
+            sampai: p.batasSampai,
+          )).map(RingkasanBlok.new).toList()
+          ..sort((a, b) => a.perHektar != b.perHektar ? b.perHektar.compareTo(a.perHektar) : b.luas.compareTo(a.luas));
+    if (mounted) setState(() => _blok = blok);
   }
 
-  Future<void> refreshData() async {
-    final blok = await _dbHelper.getAllBlok();
-    if (!mounted) return;
-    setState(() => _blokList = blok);
-  }
-
-  List<Blok> get blokList => _blokList;
-
-  void showAddDialog() => _showBlokDialog();
+  void _tambah() => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlokFormScreen()));
 
   @override
   Widget build(BuildContext context) {
-    if (_blokList.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.grid_view_outlined, size: 64, color: Theme.of(context).colorScheme.outlineVariant),
-            const SizedBox(height: 16),
-            Text('Belum ada blok kebun', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 4),
-            Text('Tap + untuk menambahkan blok', style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ],
+    final w = context.warna;
+    final blok = _blok;
+    if (blok == null) return ColoredBox(color: w.dasar, child: const SizedBox.expand());
+    if (blok.isEmpty) {
+      return DuaLapis(
+        terbalik: true,
+        kepala: const KepalaTab('Blok Kebun'),
+        atas: const SizedBox(height: 20),
+        jarak: const EdgeInsets.fromLTRB(28, 0, 28, 28),
+        bawah: Hampa(
+          ikon: Gambar.peta,
+          judul: 'Belum ada blok',
+          isi: 'Bagi kebunmu jadi beberapa blok, supaya hasil tiap bagian bisa dibandingkan.',
+          aksi: 'Tambah blok',
+          onAksi: _tambah,
         ),
       );
     }
-    return Column(
-      children: [
-        const SizedBox(height: 8),
-        RingkasanBar(
-          warna: Colors.green,
-          item: [
-            ('Blok', '${_blokList.length}'),
-            ('Total Luas', '${formatAngka(_blokList.fold<double>(0, (s, b) => s + b.luasHektar))} ha'),
-            ('Total Pohon', formatAngka(_blokList.fold<double>(0, (s, b) => s + b.jumlahPohon))),
+
+    final luas = blok.fold(0.0, (j, b) => j + b.luas);
+    final pohon = blok.fold(0, (j, b) => j + b.pohon);
+    final berat = blok.fold(0.0, (j, b) => j + b.berat);
+    return DuaLapis(
+      kepala: KepalaTab(
+        'Blok Kebun',
+        aksi: [
+          _TombolTambah(onTap: _tambah),
+          const SizedBox(width: 8),
+        ],
+      ),
+      atas: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+        child: Column(
+          spacing: 16,
+          children: [
+            DuaAngka(
+              kiri: '${formatAngka(luas)} ha',
+              ketKiri: '${blok.length} blok, ${formatAngka(pohon.toDouble())} pohon',
+              kanan: '${formatAngka((berat / luas).roundToDouble())} kg',
+              ketKanan: 'rata-rata per hektar',
+            ),
+            _PetaBlok(blok),
           ],
         ),
-        const SizedBox(height: 8),
-        Expanded(child: _buildList()),
+      ),
+      jarak: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+      daftar: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [JudulBagian('Hasil per hektar'), TeksPeriode()],
+                ),
+              ),
+              TombolTeks(
+                'Bandingkan',
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GrafikBlokScreen())),
+              ),
+            ],
+          ),
+        ),
+        for (final b in blok) Padding(padding: const EdgeInsets.only(top: 10), child: _KartuBlok(b)),
       ],
     );
   }
+}
 
-  Widget _buildList() {
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-      itemCount: _blokList.length,
-      itemBuilder: (context, index) {
-        final blok = _blokList[index];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => DetailBlokScreen(blok: blok)),
-              );
-              refreshData();
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                    child: Text(
-                      blok.namaBlok[0].toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(blok.namaBlok, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 2,
-                          children: [
-                            _InfoTag(icon: Icons.square_foot, label: '${formatAngka(blok.luasHektar)} ha'),
-                            _InfoTag(icon: Icons.park, label: '${formatAngka(blok.jumlahPohon.toDouble())} pohon'),
-                          ],
-                        ),
-                        if (blok.keterangan != null && blok.keterangan!.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            blok.keterangan!,
-                            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                        if (blok.id != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: FotoGallery(tipe: 'blok', referensiId: blok.id!),
-                          ),
-                      ],
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    icon: Icon(Icons.more_vert, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    onSelected: (val) async {
-                      if (val == 'edit') {
-                        _showBlokDialog(blok: blok);
-                      } else if (val == 'delete') {
-                        final confirm = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Hapus Blok'),
-                            content: Text(
-                              'Yakin ingin menghapus "${blok.namaBlok}"?\n\n'
-                              'Semua data panen di blok ini ikut terhapus. '
-                              'Pengeluaran blok ini dipindah ke "Umum".',
-                            ),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-                              FilledButton(
-                                style: FilledButton.styleFrom(backgroundColor: Colors.red),
-                                onPressed: () => Navigator.pop(ctx, true),
-                                child: const Text('Hapus'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirm == true) {
-                          await _dbHelper.deleteFotoByRef('blok', blok.id!);
-                          await _dbHelper.deleteBlok(blok.id!);
-                          refreshData();
-                        }
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      const PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit), title: Text('Edit'), contentPadding: EdgeInsets.zero)),
-                      const PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete, color: Colors.red), title: Text('Hapus', style: TextStyle(color: Colors.red)), contentPadding: EdgeInsets.zero)),
-                    ],
-                  ),
-                ],
-              ),
+class _TombolTambah extends StatelessWidget {
+  const _TombolTambah({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (latar, isi) = context.warna.rona(Rona.hijau);
+    return Ketuk(
+      onTap: onTap,
+      label: 'Tambah blok',
+      latar: latar,
+      sudut: 23,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 46),
+        padding: const EdgeInsets.only(left: 14, right: 18),
+        child: Row(
+          spacing: 6,
+          children: [
+            Ikon(Gambar.tambah, ukuran: 20, warna: isi, tebal: 2.2),
+            Text(
+              'Tambah',
+              style: huruf(16, berat: sedang, warna: isi),
             ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _showBlokDialog({Blok? blok}) {
-    final formKey = GlobalKey<FormState>();
-    final fotoPickerKey = GlobalKey<FotoPickerState>();
-    final namaController = TextEditingController(text: blok?.namaBlok ?? '');
-    final luasController = TextEditingController(text: blok != null ? blok.luasHektar.toString() : '');
-    final pohonController = TextEditingController(text: blok != null ? blok.jumlahPohon.toString() : '');
-    final ketController = TextEditingController(text: blok?.keterangan ?? '');
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(blok == null ? 'Tambah Blok' : 'Edit Blok'),
-        content: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: namaController,
-                  decoration: const InputDecoration(labelText: 'Nama Blok', prefixIcon: Icon(Icons.label)),
-                  validator: (val) => val == null || val.trim().isEmpty ? 'Nama blok wajib diisi' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: luasController,
-                  decoration: const InputDecoration(labelText: 'Luas (Ha)', prefixIcon: Icon(Icons.square_foot)),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) return 'Luas wajib diisi';
-                    if (parseAngka(val) == null) return 'Masukkan angka yang valid';
-                    if (parseAngka(val)! <= 0) return 'Luas harus lebih dari 0';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: pohonController,
-                  decoration: const InputDecoration(labelText: 'Jumlah Pohon', prefixIcon: Icon(Icons.park)),
-                  keyboardType: TextInputType.number,
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) return 'Jumlah pohon wajib diisi';
-                    if (int.tryParse(val) == null) return 'Masukkan angka bulat';
-                    if (int.parse(val) <= 0) return 'Jumlah harus lebih dari 0';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: ketController,
-                  decoration: const InputDecoration(labelText: 'Keterangan (opsional)', prefixIcon: Icon(Icons.notes)),
-                  maxLines: 2,
-                ),
-                const SizedBox(height: 12),
-                FotoPicker(
-                  key: fotoPickerKey,
-                  tipe: 'blok',
-                  referensiId: blok?.id,
-                ),
-              ],
-            ),
-          ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final newBlok = Blok(
-                id: blok?.id,
-                namaBlok: namaController.text.trim(),
-                luasHektar: parseAngka(luasController.text)!,
-                jumlahPohon: int.parse(pohonController.text),
-                keterangan: ketController.text.trim().isEmpty ? null : ketController.text.trim(),
-              );
-              int savedId;
-              if (blok == null) {
-                savedId = await _dbHelper.insertBlok(newBlok);
-              } else {
-                await _dbHelper.updateBlok(newBlok);
-                savedId = blok.id!;
-              }
-              final newPaths = fotoPickerKey.currentState?.newPaths ?? [];
-              for (final path in newPaths) {
-                await _dbHelper.insertFoto('blok', savedId, path);
-              }
-              if (context.mounted) Navigator.pop(context);
-              refreshData();
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
       ),
     );
   }
 }
 
-class _InfoTag extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _InfoTag({required this.icon, required this.label});
+/// Satu bidang tanah yang dibagi menurut luas tiap blok.
+class _PetaBlok extends StatelessWidget {
+  const _PetaBlok(this.blok);
+  final List<RingkasanBlok> blok;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      ],
+    // Lebar paling kecil supaya blok sempit tetap terlihat.
+    final total = blok.fold(0.0, (j, b) => j + b.luas);
+    final bagian = [for (final b in blok) math.max(40, (b.luas / total * 1000).round())];
+    return Semantics(
+      image: true,
+      label: 'Perbandingan luas: ${[for (final b in blok) '${b.nama} ${formatAngka(b.luas)} ha'].join(', ')}',
+      child: ExcludeSemantics(
+        child: Column(
+          spacing: 7,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: SizedBox(
+                height: 96,
+                child: Row(
+                  spacing: 4,
+                  children: [
+                    for (final (i, b) in blok.indexed)
+                      Expanded(
+                        flex: bagian[i],
+                        child: PolaTitik(alas: polaBlok(b.id).$1, titik: polaBlok(b.id).$2),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (blok.length <= 6)
+              Row(
+                spacing: 4,
+                children: [
+                  for (final (i, b) in blok.indexed)
+                    Expanded(
+                      flex: bagian[i],
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('${formatAngka(b.luas)} ha', style: huruf(13, warna: context.warna.redup)),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KartuBlok extends StatelessWidget {
+  const _KartuBlok(this.blok);
+  final RingkasanBlok blok;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = context.warna;
+    return Ketuk(
+      onTap: () => bukaDetailBlok(context, blok.id),
+      latar: w.kartu,
+      sudut: 22,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(13, 13, 16, 13),
+        child: Row(
+          spacing: 14,
+          children: [
+            BulatBlok(blok.id, ukuran: 52),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    blok.nama,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: huruf(17, berat: sedang, warna: w.tinta),
+                  ),
+                  Text(ukuranBlok(blok.luas, blok.pohon), style: huruf(14, warna: w.redup)),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  formatAngka(blok.perHektar.roundToDouble()),
+                  style: huruf(18, berat: tebal, warna: w.tinta),
+                ),
+                Text('kg/ha', style: huruf(14, warna: w.redup)),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

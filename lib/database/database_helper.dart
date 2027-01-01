@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/blok.dart';
+import '../models/catatan.dart';
 import '../utils/csv.dart';
 import '../models/hasil_panen.dart';
 import '../models/pengeluaran.dart';
@@ -13,6 +15,18 @@ class DatabaseHelper {
   static Database? _database;
 
   DatabaseHelper._init();
+
+  /// Naik setiap kali data berubah. Layar yang menampilkan data mendengarkan ini, lihat `IkutData`.
+  final perubahan = ValueNotifier<int>(0);
+
+  /// Mengabari layar setelah [tulis] selesai, juga bila gagal di tengah jalan.
+  Future<T> _kabari<T>(Future<T> tulis) async {
+    try {
+      return await tulis;
+    } finally {
+      perubahan.value++;
+    }
+  }
 
   Future<Database> get database async {
     if (_database != null) return _database!;
@@ -99,7 +113,7 @@ class DatabaseHelper {
 
   Future<int> insertBlok(Blok blok) async {
     final db = await database;
-    return await db.insert('blok', blok.toMap());
+    return _kabari(db.insert('blok', blok.toMap()));
   }
 
   Future<List<Blok>> getAllBlok() async {
@@ -117,7 +131,7 @@ class DatabaseHelper {
 
   Future<int> updateBlok(Blok blok) async {
     final db = await database;
-    return await db.update('blok', blok.toMap(), where: 'id = ?', whereArgs: [blok.id]);
+    return _kabari(db.update('blok', blok.toMap(), where: 'id = ?', whereArgs: [blok.id]));
   }
 
   Future<int> deleteBlok(int id) async {
@@ -127,14 +141,14 @@ class DatabaseHelper {
     for (final row in panen) {
       await deleteFotoByRef('panen', row['id'] as int);
     }
-    return await db.delete('blok', where: 'id = ?', whereArgs: [id]);
+    return _kabari(db.delete('blok', where: 'id = ?', whereArgs: [id]));
   }
 
   // === HASIL PANEN ===
 
   Future<int> insertHasilPanen(HasilPanen panen) async {
     final db = await database;
-    return await db.insert('hasil_panen', panen.toMap());
+    return _kabari(db.insert('hasil_panen', panen.toMap()));
   }
 
   Future<List<HasilPanen>> getAllHasilPanen() async {
@@ -143,32 +157,21 @@ class DatabaseHelper {
     return result.map((map) => HasilPanen.fromMap(map)).toList();
   }
 
-  Future<List<HasilPanen>> getHasilPanenByBlok(int blokId) async {
-    final db = await database;
-    final result = await db.query(
-      'hasil_panen',
-      where: 'blok_id = ?',
-      whereArgs: [blokId],
-      orderBy: 'tanggal_panen DESC',
-    );
-    return result.map((map) => HasilPanen.fromMap(map)).toList();
-  }
-
   Future<int> updateHasilPanen(HasilPanen panen) async {
     final db = await database;
-    return await db.update('hasil_panen', panen.toMap(), where: 'id = ?', whereArgs: [panen.id]);
+    return _kabari(db.update('hasil_panen', panen.toMap(), where: 'id = ?', whereArgs: [panen.id]));
   }
 
   Future<int> deleteHasilPanen(int id) async {
     final db = await database;
-    return await db.delete('hasil_panen', where: 'id = ?', whereArgs: [id]);
+    return _kabari(db.delete('hasil_panen', where: 'id = ?', whereArgs: [id]));
   }
 
   // === PENGELUARAN ===
 
   Future<int> insertPengeluaran(Pengeluaran pengeluaran) async {
     final db = await database;
-    return await db.insert('pengeluaran', pengeluaran.toMap());
+    return _kabari(db.insert('pengeluaran', pengeluaran.toMap()));
   }
 
   Future<List<Pengeluaran>> getAllPengeluaran() async {
@@ -177,25 +180,14 @@ class DatabaseHelper {
     return result.map((map) => Pengeluaran.fromMap(map)).toList();
   }
 
-  Future<List<Pengeluaran>> getPengeluaranByBlok(int blokId) async {
-    final db = await database;
-    final result = await db.query(
-      'pengeluaran',
-      where: 'blok_id = ?',
-      whereArgs: [blokId],
-      orderBy: 'tanggal DESC',
-    );
-    return result.map((map) => Pengeluaran.fromMap(map)).toList();
-  }
-
   Future<int> updatePengeluaran(Pengeluaran pengeluaran) async {
     final db = await database;
-    return await db.update('pengeluaran', pengeluaran.toMap(), where: 'id = ?', whereArgs: [pengeluaran.id]);
+    return _kabari(db.update('pengeluaran', pengeluaran.toMap(), where: 'id = ?', whereArgs: [pengeluaran.id]));
   }
 
   Future<int> deletePengeluaran(int id) async {
     final db = await database;
-    return await db.delete('pengeluaran', where: 'id = ?', whereArgs: [id]);
+    return _kabari(db.delete('pengeluaran', where: 'id = ?', whereArgs: [id]));
   }
 
   // === FOTO ===
@@ -203,11 +195,11 @@ class DatabaseHelper {
   /// Simpan foto baru. tipe: 'blok', 'panen', 'pengeluaran'
   Future<int> insertFoto(String tipe, int referensiId, String path) async {
     final db = await database;
-    return await db.insert('foto', {
+    return _kabari(db.insert('foto', {
       'tipe': tipe,
       'referensi_id': referensiId,
       'path': path,
-    });
+    }));
   }
 
   /// Ambil semua foto untuk entri tertentu
@@ -228,7 +220,7 @@ class DatabaseHelper {
       final file = File(filePath);
       if (await file.exists()) await file.delete();
     }
-    await db.delete('foto', where: 'id = ?', whereArgs: [id]);
+    await _kabari(db.delete('foto', where: 'id = ?', whereArgs: [id]));
   }
 
   /// Hapus semua foto untuk entri tertentu
@@ -308,6 +300,8 @@ class DatabaseHelper {
       SELECT
         b.id,
         b.nama_blok,
+        b.luas_hektar,
+        b.jumlah_pohon,
         COALESCE(SUM(hp.berat_kg), 0) as total_berat,
         COALESCE(SUM(hp.berat_kg * hp.harga_per_kg), 0) as total_pendapatan,
         COALESCE(p.total_pengeluaran, 0) as total_pengeluaran
@@ -322,6 +316,18 @@ class DatabaseHelper {
       GROUP BY b.id
       ORDER BY b.nama_blok ASC
     ''', [...panenArgs, ...pengeluaranArgs]);
+  }
+
+  /// Semua panen dan/atau pengeluaran dalam satu daftar, terbaru dulu.
+  Future<List<Catatan>> getCatatan({bool panen = true, bool pengeluaran = true}) async {
+    final nama = {for (final b in await getAllBlok()) b.id: b.namaBlok};
+    return [
+      if (panen)
+        for (final p in await getAllHasilPanen()) Catatan.panen(p, nama[p.blokId] ?? 'Blok ?'),
+      if (pengeluaran)
+        for (final p in await getAllPengeluaran())
+          Catatan.pengeluaran(p, p.blokId == null ? 'Umum' : nama[p.blokId] ?? 'Blok ?'),
+    ]..sort(Catatan.terbaru);
   }
 
   // === CHART DATA ===
@@ -447,7 +453,7 @@ class DatabaseHelper {
       await cadangan.setLastModified(DateTime.now()); // copy may keep the old mtime
     }
     await File(sourcePath).copy(dbPath);
-    await _extractFotos(await database);
+    await _kabari(_extractFotos(await database));
   }
 
   /// When the pre-restore copy was made, or null when there is none.
@@ -465,7 +471,7 @@ class DatabaseHelper {
     await _tutupDb();
     await cadangan.copy(await databasePath);
     await cadangan.delete();
-    await _hapusFotoRestoreTakTerpakai(await database);
+    await _kabari(_hapusFotoRestoreTakTerpakai(await database));
   }
 
   /// Deletes photo files written by a restore that the current data no longer uses.
@@ -530,7 +536,7 @@ class DatabaseHelper {
   }
 
   static const keyBackupOtomatis = 'backup_otomatis_hari';
-  static const pilihanBackupOtomatis = {0: 'Mati', 1: 'Setiap hari', 7: 'Setiap minggu', 30: 'Setiap bulan'};
+  static const pilihanBackupOtomatis = {0: 'Mati', 1: 'Harian', 7: 'Mingguan', 30: 'Bulanan'};
 
   /// Auto-backup interval in days; 0 = off (default).
   Future<int> intervalBackupOtomatis() async =>

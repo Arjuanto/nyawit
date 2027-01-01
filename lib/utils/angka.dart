@@ -16,6 +16,12 @@ String formatAngka(double v) {
   return desimal.isEmpty ? ribuan : '$ribuan,$desimal';
 }
 
+/// "Rp 1.500.000". Minus ditulis di depan: "−Rp 204.000".
+String formatRupiah(double v) => '${v < 0 ? minus : ''}Rp ${formatAngka(v.abs().roundToDouble())}';
+
+/// Tanda minus yang lebarnya sama dengan tanda plus.
+const minus = '\u2212';
+
 /// Adds thousand dots while typing ("1500000" -> "1.500.000"); one comma allowed for decimals.
 class RupiahInputFormatter extends TextInputFormatter {
   // Digits plus the first comma; everything else (dots, letters) is dropped.
@@ -56,12 +62,39 @@ class RupiahInputFormatter extends TextInputFormatter {
 String formatRupiahRingkas(double v) {
   final a = v.abs();
   final sign = v < 0 ? '-' : '';
-  String f(double x, String satuan) {
-    final s = x.toStringAsFixed(x >= 100 ? 0 : 1).replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',');
+  // Rounded from the full amount: 3.15 is stored as 3.1499..., so toStringAsFixed would give 3,1.
+  String f(double per, String satuan) {
+    final x = a >= per * 100 ? (a / per).roundToDouble() : (a / (per / 10)).roundToDouble() / 10;
+    final s = x.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',');
     return '${sign}Rp $s $satuan';
   }
-  if (a >= 1e9) return f(a / 1e9, 'M');
-  if (a >= 1e6) return f(a / 1e6, 'jt');
-  if (a >= 1e3) return f(a / 1e3, 'rb');
+  // Thresholds half a step early, so 999.900 becomes "Rp 1 jt" instead of "Rp 1000 rb".
+  if (a >= 999.5e6) return f(1e9, 'M');
+  if (a >= 999.5e3) return f(1e6, 'jt');
+  if (a >= 1e3) return f(1e3, 'rb');
   return '${sign}Rp ${a.toStringAsFixed(0)}';
 }
+
+/// Mengetik lewat papan angka: menambahkan [tombol] ("0" sampai "9", "000", ",") ke [isi], atau
+/// menghapus satu angka untuk [hapusAngka]. [isi] berupa digit dengan paling banyak satu koma.
+/// Tombol yang membuat angkanya terlalu panjang diabaikan.
+String ketikAngka(String isi, String tombol, {int maksDigit = 6}) {
+  if (tombol == hapusAngka) return isi.isEmpty ? '' : isi.substring(0, isi.length - 1);
+  final koma = isi.indexOf(',');
+  if (tombol == ',') return koma >= 0 ? isi : '${isi.isEmpty ? '0' : isi},';
+  final baru = koma >= 0 ? isi + tombol : (isi + tombol).replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  final muat = koma >= 0 ? baru.length - koma <= 3 : baru.length <= maksDigit; // dua angka di belakang koma
+  return muat ? baru : isi;
+}
+
+const hapusAngka = '<';
+
+/// Isi papan angka untuk ditampilkan: "1900" jadi "1.900", "2500,5" jadi "2.500,5".
+String tampilAngka(String isi) {
+  final bagian = (isi.isEmpty ? '0' : isi).split(',');
+  final ribuan = bagian[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => '.');
+  return bagian.length > 1 ? '$ribuan,${bagian[1]}' : ribuan;
+}
+
+/// Kebalikan dari [tampilAngka]: nilai tersimpan jadi isi papan angka.
+String isiAngka(double v) => formatAngka(v).replaceAll('.', '');

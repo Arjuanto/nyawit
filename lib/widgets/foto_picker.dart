@@ -1,270 +1,203 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import '../database/database_helper.dart';
+import '../theme/tema.dart';
+import '../theme/warna.dart';
+import '../utils/galat.dart';
+import 'foto_gallery.dart';
 import 'foto_preview.dart';
+import 'hiasan.dart';
+import 'ikon.dart';
+import 'isian.dart';
+import 'lembar.dart';
+import 'tombol.dart';
 
-/// Widget untuk menampilkan dan menambah foto pada form dialog
-class FotoPicker extends StatefulWidget {
-  /// tipe: 'blok', 'panen', 'pengeluaran'
-  final String tipe;
+/// Foto milik satu blok, panen, atau pengeluaran: yang sudah tersimpan dan yang baru dipilih.
+/// Foto baru masuk ke basis data lewat [simpan], setelah catatannya sendiri tersimpan.
+class FotoForm extends ChangeNotifier {
+  // id kosong: foto baru, belum masuk basis data.
+  final _isi = <({int? id, String path})>[];
+  bool _selesai = false;
 
-  /// ID entri yang sudah ada (null jika entri baru)
-  final int? referensiId;
+  /// Pesan bila foto terakhir gagal diambil.
+  String? galat;
 
-  /// Callback untuk menyimpan foto setelah entri disimpan (untuk entri baru)
-  final void Function(List<String> paths)? onPhotosChanged;
+  List<String> get paths => [for (final f in _isi) f.path];
+  int get jumlah => _isi.length;
 
-  const FotoPicker({
-    super.key,
-    required this.tipe,
-    this.referensiId,
-    this.onPhotosChanged,
-  });
+  Future<void> muat(String tipe, int id) async {
+    final tersimpan = await DatabaseHelper.instance.getFoto(tipe, id);
+    if (_selesai) return;
+    _isi
+      ..removeWhere((f) => f.id != null)
+      ..insertAll(0, [for (final f in tersimpan) (id: f['id'] as int, path: f['path'] as String)]);
+    notifyListeners();
+  }
 
-  @override
-  State<FotoPicker> createState() => FotoPickerState();
-}
+  Future<void> ambil(ImageSource sumber) async {
+    galat = null;
+    try {
+      final foto = await ImagePicker().pickImage(source: sumber, maxWidth: 1200, imageQuality: 80);
+      if (foto == null) return;
+      final path = await _salin(foto.path);
+      _isi.add((id: null, path: path));
+      if (_selesai) _buangBaru();
+    } on PlatformException catch (e) {
+      galat = e.code == 'camera_access_denied'
+          ? 'Izin kamera ditolak. Aktifkan di pengaturan HP.'
+          : 'Foto tidak bisa diambil: ${e.message ?? e.code}';
+    } catch (e) {
+      galat = 'Foto tidak bisa disimpan: ${pesanGalat(e)}';
+    }
+    if (!_selesai) notifyListeners();
+  }
 
-class FotoPickerState extends State<FotoPicker> {
-  final _dbHelper = DatabaseHelper.instance;
-  final _picker = ImagePicker();
+  /// Foto dari kamera dan galeri berada di folder sementara, jadi disalin ke folder aplikasi.
+  Future<String> _salin(String sumber) async {
+    final folder = Directory('${(await getApplicationDocumentsDirectory()).path}/nyawit_foto');
+    await folder.create(recursive: true);
+    final tujuan = '${folder.path}/${DateTime.now().millisecondsSinceEpoch}_${p.basename(sumber)}';
+    await File(sumber).copy(tujuan);
+    return tujuan;
+  }
 
-  // Foto yang sudah tersimpan di DB (untuk entri yang sudah ada)
-  List<Map<String, dynamic>> _savedFotos = [];
-  // Foto baru yang belum disimpan (untuk entri baru atau tambahan)
-  List<String> _newPaths = [];
+  Future<void> hapus(int i) async {
+    final foto = _isi[i];
+    if (foto.id == null) {
+      File(foto.path).delete().ignore();
+    } else {
+      await DatabaseHelper.instance.deleteFoto(foto.id!);
+    }
+    _isi.remove(foto);
+    if (!_selesai) notifyListeners();
+  }
 
-  List<String> get newPaths => _newPaths;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.referensiId != null) {
-      _loadSavedFotos();
+  Future<void> simpan(String tipe, int id) async {
+    for (final foto in _isi.where((f) => f.id == null).toList()) {
+      final idFoto = await DatabaseHelper.instance.insertFoto(tipe, id, foto.path);
+      _isi[_isi.indexOf(foto)] = (id: idFoto, path: foto.path);
     }
   }
 
-  Future<void> _loadSavedFotos() async {
-    final fotos = await _dbHelper.getFoto(widget.tipe, widget.referensiId!);
-    if (!mounted) return;
-    setState(() => _savedFotos = fotos);
+  /// Foto baru yang batal disimpan tidak ditinggal memenuhi HP.
+  void _buangBaru() {
+    for (final f in _isi.where((f) => f.id == null)) {
+      File(f.path).delete().ignore();
+    }
   }
 
-  Future<String> _copyToAppDir(String sourcePath) async {
-    final appDir = await getApplicationDocumentsDirectory();
-    final fotoDir = Directory('${appDir.path}/nyawit_foto');
-    if (!await fotoDir.exists()) await fotoDir.create(recursive: true);
-    final fileName = '${DateTime.now().millisecondsSinceEpoch}_${p.basename(sourcePath)}';
-    final dest = '${fotoDir.path}/$fileName';
-    await File(sourcePath).copy(dest);
-    return dest;
+  @override
+  void dispose() {
+    _selesai = true;
+    _buangBaru();
+    super.dispose();
   }
+}
 
-  Future<void> _pickPhoto(ImageSource source) async {
-    final picked = await _picker.pickImage(source: source, maxWidth: 1200, imageQuality: 80);
-    if (picked == null) return;
-    final savedPath = await _copyToAppDir(picked.path);
-    if (!mounted) return;
-    setState(() => _newPaths.add(savedPath));
-    widget.onPhotosChanged?.call(_newPaths);
-  }
-
-  void _showPickerOptions() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => SafeArea(
+/// Menanyakan sumber foto (kamera atau galeri), lalu menambahkannya ke [foto].
+Future<void> tambahFoto(BuildContext context, FotoForm foto) async {
+  final sumber = await bukaLembar<ImageSource>(context, (context) {
+    final w = context.warna;
+    Widget pilihan(Gambar ikon, Rona rona, String teks, ImageSource sumber) => Expanded(
+      child: Ketuk(
+        onTap: () => Navigator.pop(context, sumber),
+        latar: w.lembaran,
+        sudut: 26,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.fromLTRB(8, 20, 8, 18),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            spacing: 11,
             children: [
-              ListTile(
-                leading: const Icon(Icons.camera_alt),
-                title: const Text('Ambil Foto'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickPhoto(ImageSource.camera);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library),
-                title: const Text('Pilih dari Galeri'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickPhoto(ImageSource.gallery);
-                },
+              BulatIkon(ikon, rona: rona, ukuran: 58),
+              Text(
+                teks,
+                textAlign: TextAlign.center,
+                style: huruf(16, berat: sedang, warna: w.tinta),
               ),
             ],
           ),
         ),
       ),
     );
-  }
-
-  Future<void> _confirmRemovePhoto({int? newIndex, int? savedId}) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Foto'),
-        content: const Text('Yakin ingin menghapus foto ini?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
-
-    if (newIndex != null) {
-      final path = _newPaths[newIndex];
-      File(path).delete().ignore();
-      setState(() => _newPaths.removeAt(newIndex));
-      widget.onPhotosChanged?.call(_newPaths);
-    } else if (savedId != null) {
-      await _dbHelper.deleteFoto(savedId);
-      _loadSavedFotos();
-    }
-  }
-
-  void _showFullImage(int index, List<String> allPaths) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => FotoPreview(paths: allPaths, initialIndex: index),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final allPhotos = <_PhotoItem>[];
-
-    for (final foto in _savedFotos) {
-      allPhotos.add(_PhotoItem(
-        path: foto['path'] as String,
-        isSaved: true,
-        id: foto['id'] as int,
-      ));
-    }
-    for (int i = 0; i < _newPaths.length; i++) {
-      allPhotos.add(_PhotoItem(path: _newPaths[i], isSaved: false, index: i));
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return IsiLembar(
+      anak: [
+        const JudulLembar('Tambah foto'),
         Row(
+          spacing: 10,
           children: [
-            Icon(Icons.photo_camera, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(width: 6),
-            Text('Foto', style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
-            const Spacer(),
-            Text('${allPhotos.length} foto', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            pilihan(Gambar.foto, Rona.hijau, 'Ambil foto', ImageSource.camera),
+            pilihan(Gambar.galeri, Rona.biru, 'Dari galeri', ImageSource.gallery),
           ],
         ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 90,
-          child: SingleChildScrollView(
+      ],
+      kaki: [Tombol('Batal', jenis: JenisTombol.lembut, onTap: () => Navigator.pop(context))],
+    );
+  });
+  if (sumber == null) return;
+  await foto.ambil(sumber);
+  if (foto.galat != null && context.mounted) pesan(context, foto.galat!, galat: true);
+}
+
+/// Lembar untuk menempelkan foto dan menulis keterangan pada sebuah catatan.
+Future<void> bukaFotoKeterangan(
+  BuildContext context, {
+  required FotoForm foto,
+  required TextEditingController keterangan,
+  required String contoh,
+}) => bukaLembar(context, (context) {
+  final w = context.warna;
+  return ListenableBuilder(
+    listenable: foto,
+    builder: (context, _) => IsiLembar(
+      anak: [
+        const JudulLembar('Foto dan keterangan'),
+        if (foto.jumlah > 0)
+          SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
+              spacing: 11,
               children: [
-                GestureDetector(
-                  onTap: _showPickerOptions,
-                  child: Container(
-                    width: 90,
-                    height: 90,
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant, style: BorderStyle.solid),
-                      borderRadius: BorderRadius.circular(12),
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.add_a_photo, color: Theme.of(context).colorScheme.onSurfaceVariant, size: 24),
-                        const SizedBox(height: 4),
-                        Text('Tambah', style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                      ],
-                    ),
+                for (final (i, path) in foto.paths.indexed)
+                  FotoKotak(
+                    path,
+                    ukuran: 109,
+                    nomor: i + 1,
+                    onTap: () => FotoPreview.buka(context, foto, awal: i),
                   ),
-                ),
-                ...allPhotos.asMap().entries.map((entry) {
-                  final photoIndex = entry.key;
-                  final photo = entry.value;
-                  return Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: GestureDetector(
-                    onTap: () => _showFullImage(photoIndex, allPhotos.map((p) => p.path).toList()),
-                    child: Stack(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.file(
-                            File(photo.path),
-                            width: 90,
-                            height: 90,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Container(
-                              width: 90, height: 90,
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.outlineVariant,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(Icons.broken_image, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 4,
-                          right: 4,
-                          child: GestureDetector(
-                            onTap: () {
-                              if (photo.isSaved) {
-                                _confirmRemovePhoto(savedId: photo.id!);
-                              } else {
-                                _confirmRemovePhoto(newIndex: photo.index!);
-                              }
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(2),
-                              decoration: const BoxDecoration(
-                                color: Colors.black54,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.close, color: Colors.white, size: 14),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-                }),
               ],
             ),
           ),
+        Row(
+          spacing: 10,
+          children: [
+            Expanded(
+              child: TombolPendek(
+                'Ambil foto',
+                ikon: Gambar.foto,
+                hijau: false,
+                latar: w.lembaran,
+                onTap: () => foto.ambil(ImageSource.camera),
+              ),
+            ),
+            Expanded(
+              child: TombolPendek(
+                'Dari galeri',
+                ikon: Gambar.galeri,
+                hijau: false,
+                latar: w.lembaran,
+                onTap: () => foto.ambil(ImageSource.gallery),
+              ),
+            ),
+          ],
         ),
+        if (foto.galat != null) Text(foto.galat!, style: huruf(14, warna: w.merah)),
+        Isian('Keterangan', isi: keterangan, contoh: contoh, baris: 3),
       ],
-    );
-  }
-}
-
-class _PhotoItem {
-  final String path;
-  final bool isSaved;
-  final int? id;
-  final int? index;
-
-  _PhotoItem({required this.path, required this.isSaved, this.id, this.index});
-}
+      kaki: [Tombol('Selesai', onTap: () => Navigator.pop(context))],
+    ),
+  );
+});

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Warna.hutan in lib/theme/warna.dart, so the launch screen blends into the Flutter splash screen. -->
+    <color name="splash_background">#0E4A34</color>
+</resources>

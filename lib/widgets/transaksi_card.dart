@@ -1,155 +1,148 @@
 import 'package:flutter/material.dart';
+import '../models/catatan.dart';
+import '../models/kategori.dart';
+import '../theme/tema.dart';
 import '../theme/warna.dart';
+import '../utils/angka.dart';
+import 'hiasan.dart';
+import 'ikon.dart';
+import 'tombol.dart';
 
-/// List card shared by Panen and Pengeluaran.
+/// Satu baris: ikon, dua baris teks, dan angka di kanan.
 class TransaksiCard extends StatelessWidget {
-  final IconData icon;
-  final MaterialColor warna;
-  final String judul;
-  final String nominal;
-  final List<(IconData, String)> info;
-  final VoidCallback? onTap;
-  final VoidCallback? onHapus;
-  final Widget? footer;
-
   const TransaksiCard({
     super.key,
-    required this.icon,
-    required this.warna,
+    required this.ikon,
     required this.judul,
+    required this.ket,
     required this.nominal,
-    required this.info,
+    this.ketNominal = '',
+    this.masuk = false,
     this.onTap,
-    this.onHapus,
-    this.footer,
   });
+
+  final Widget ikon;
+  final String judul;
+  final String ket;
+  final String nominal;
+  final String ketNominal;
+
+  /// Uang masuk, angkanya hijau.
+  final bool masuk;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final redup = theme.colorScheme.onSurfaceVariant;
-    final aksen = warnaTeks(context, warna);
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(12, 12, onHapus != null ? 4 : 12, 12),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: warna.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, color: aksen, size: 24),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                judul,
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 140),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(nominal, style: TextStyle(fontWeight: FontWeight.bold, color: aksen, fontSize: 14)),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 2,
-                          children: [
-                            for (final (ikon, teks) in info)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(ikon, size: 13, color: redup),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(teks, style: TextStyle(fontSize: 12, color: redup), overflow: TextOverflow.ellipsis),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (onHapus != null)
-                    IconButton(
-                      tooltip: 'Hapus',
-                      icon: Icon(Icons.delete_outline, size: 20, color: redup),
-                      onPressed: onHapus,
-                    ),
-                ],
-              ),
-              if (footer != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, right: 8),
-                  child: footer,
-                ),
-            ],
+    final w = context.warna;
+    // Dua baris, supaya tanggal tidak hilang di HP kecil atau saat huruf diperbesar.
+    Widget teks(String isi, TextStyle gaya, {int baris = 2}) =>
+        Text(isi, maxLines: baris, overflow: TextOverflow.ellipsis, style: gaya);
+    final baris = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        children: [
+          ikon,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                teks(judul, huruf(16, berat: sedang, warna: w.tinta)),
+                if (ket.isNotEmpty) teks(ket, huruf(14, warna: w.redup)),
+              ],
+            ),
           ),
-        ),
+          const SizedBox(width: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    nominal,
+                    style: huruf(16, berat: sedang, warna: masuk ? w.hijau : w.tinta),
+                  ),
+                ),
+                if (ketNominal.isNotEmpty) teks(ketNominal, huruf(14, warna: w.redup), baris: 1),
+              ],
+            ),
+          ),
+        ],
       ),
+    );
+    return onTap == null ? baris : Ketuk(onTap: onTap, sudut: 20, child: baris);
+  }
+}
+
+/// Ikon tandan untuk panen, atau ikon kategori untuk pengeluaran.
+class IkonCatatan extends StatelessWidget {
+  const IkonCatatan(this.catatan, {super.key});
+  final Catatan catatan;
+
+  @override
+  Widget build(BuildContext context) {
+    final kategori = catatan.pengeluaran?.kategori;
+    final (gambar, rona) = kategori == null ? (Gambar.panen, Rona.hijau) : gayaKategori(kategori);
+    return BulatIkon(gambar, rona: rona);
+  }
+}
+
+/// Baris sebuah [Catatan] di daftar yang memuat panen dan pengeluaran: "Panen +Rp ..." atau "Pupuk −Rp ...".
+class BarisCatatan extends StatelessWidget {
+  const BarisCatatan(this.catatan, {super.key, required this.ket, this.ketNominal = '', this.onTap});
+
+  final Catatan catatan;
+  final String ket;
+  final String ketNominal;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final masuk = catatan.panen != null;
+    return TransaksiCard(
+      ikon: IkonCatatan(catatan),
+      judul: catatan.pengeluaran?.kategori ?? 'Panen',
+      ket: ket,
+      nominal: '${masuk ? '+' : minus}${formatRupiah(catatan.nilai)}',
+      ketNominal: ketNominal,
+      masuk: masuk,
+      onTap: onTap,
     );
   }
 }
 
-/// Tinted summary strip above a filtered list: label/value columns.
-class RingkasanBar extends StatelessWidget {
-  final MaterialColor warna;
-  final List<(String, String)> item;
-
-  const RingkasanBar({super.key, required this.warna, required this.item});
+/// Keterangan tanggal di tengah, di atas kelompok catatan.
+class PemisahTanggal extends StatelessWidget {
+  const PemisahTanggal(this.teks, {super.key});
+  final String teks;
 
   @override
-  Widget build(BuildContext context) {
-    final aksen = warnaTeks(context, warna);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: warna.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          for (final (label, nilai) in item)
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: TextStyle(fontSize: 11, color: aksen)),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(nilai, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: aksen)),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12, bottom: 2),
+    child: Text(
+      teks,
+      textAlign: TextAlign.center,
+      style: huruf(14, warna: context.warna.redup),
+    ),
+  );
+}
+
+/// Catatan berurutan dikelompokkan per tanggal, diselingi [PemisahTanggal].
+List<Widget> perTanggal(
+  List<Catatan> catatan, {
+  required String Function(DateTime tanggal, List<Catatan> isi) judul,
+  required Widget Function(Catatan) baris,
+}) {
+  final kelompok = <DateTime, List<Catatan>>{};
+  for (final c in catatan) {
+    (kelompok[c.tanggal] ??= []).add(c);
   }
+  return [
+    for (final MapEntry(key: tanggal, value: isi) in kelompok.entries) ...[
+      PemisahTanggal(judul(tanggal, isi)),
+      for (final c in isi) baris(c),
+    ],
+  ];
 }

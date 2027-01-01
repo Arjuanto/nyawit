@@ -8,10 +8,11 @@
 
 ## Fitur
 
-- **Dashboard**: laba/rugi, total panen, grafik pendapatan vs pengeluaran 6 bulan, pengeluaran per kategori, ringkasan per blok. Bisa difilter per bulan.
-- **Blok kebun**: luas, jumlah pohon, foto, dan detail panen/pengeluaran tiap blok.
-- **Hasil panen & pengeluaran**: pencarian, filter blok dan tanggal, urutan, foto bukti. Input rupiah otomatis memakai titik ribuan.
-- **Grafik per blok**: bandingkan laba, pendapatan, pengeluaran, atau berat panen antar blok.
+- **Beranda**: laba bersih, pendapatan, pengeluaran, panen tiap blok, dan catatan terbaru untuk bulan yang dipilih.
+- **Tren 6 bulan**: pendapatan dan pengeluaran tiap bulan, laba dibanding bulan sebelumnya, dan pengeluaran terbesar.
+- **Blok kebun**: luas, jumlah pohon, foto, hasil per hektar, dan semua catatan tiap blok.
+- **Bandingkan blok**: laba, hasil per hektar, berat panen, pendapatan, atau pengeluaran.
+- **Hasil panen & pengeluaran**: papan angka besar dengan titik ribuan otomatis, foto bukti, saringan blok, kategori, dan tanggal, urutan, serta pencarian di semua catatan.
 - **Laporan PDF**: ringkasan, panen, dan pengeluaran untuk periode tertentu, langsung dibagikan atau dicetak.
 - **Pengingat**: notifikasi untuk mencatat panen dan pengeluaran.
 - **Backup & restore**: satu file berisi semua data dan foto, backup otomatis terjadwal, daftar backup di HP, dan pembatalan restore.

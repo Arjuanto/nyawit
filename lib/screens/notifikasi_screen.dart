@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../theme/warna.dart';
 import '../services/notification_service.dart';
+import '../theme/tema.dart';
+import '../theme/warna.dart';
+import '../utils/tanggal.dart';
+import '../widgets/halaman.dart';
+import '../widgets/hiasan.dart';
+import '../widgets/ikon.dart';
+import '../widgets/lembar.dart';
+import '../widgets/pilih_jam.dart';
+import '../widgets/tombol.dart';
 
+/// Pengaturan pengingat panen dan pengeluaran.
 class NotifikasiScreen extends StatefulWidget {
   const NotifikasiScreen({super.key});
 
@@ -27,8 +36,6 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
 
   static const _intervalOptions = [7, 14, 21, 30];
   static const _dayOptions = [1, 5, 10, 15, 20, 25, 28];
-  static const _hari = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-  static const _bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
   @override
   void initState() {
@@ -70,21 +77,21 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
   /// Only asks the OS for permission when turning a reminder on.
   Future<bool> _bolehAktif(bool enabled) async {
     if (!enabled || await _notifService.requestPermission()) return true;
-    _showSnack('Izin notifikasi ditolak. Aktifkan di pengaturan HP.');
+    if (mounted) pesan(context, 'Izin notifikasi ditolak. Aktifkan di pengaturan HP.', galat: true);
     return false;
   }
 
   Future<void> _schedulePanen() => _notifService.schedulePanenReminder(
-        intervalDays: _panenInterval,
-        hour: _panenTime.hour,
-        minute: _panenTime.minute,
-      );
+    intervalDays: _panenInterval,
+    hour: _panenTime.hour,
+    minute: _panenTime.minute,
+  );
 
   Future<void> _schedulePengeluaran() => _notifService.schedulePengeluaranReminder(
-        dayOfMonth: _pengeluaranDay,
-        hour: _pengeluaranTime.hour,
-        minute: _pengeluaranTime.minute,
-      );
+    dayOfMonth: _pengeluaranDay,
+    hour: _pengeluaranTime.hour,
+    minute: _pengeluaranTime.minute,
+  );
 
   Future<void> _togglePanen(bool enabled) async {
     if (!await _bolehAktif(enabled)) return;
@@ -122,210 +129,195 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
     }
   }
 
-  Future<TimeOfDay?> _pickTime(TimeOfDay initial) => showTimePicker(context: context, initialTime: initial);
-
-  void _showSnack(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-  }
-
-  String _formatTime(TimeOfDay time) =>
-      '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-
-  String? _formatNext(DateTime? t) => t == null
-      ? null
-      : 'Berikutnya: ${_hari[t.weekday - 1]}, ${t.day} ${_bulan[t.month - 1]} ${t.year} · '
-          '${_formatTime(TimeOfDay.fromDateTime(t))}';
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
+    final w = context.warna;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pengingat', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: theme.colorScheme.surface,
-        surfaceTintColor: Colors.transparent,
-      ),
+      appBar: kepalaLayar(context, 'Pengingat'),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-              children: [
-                _ReminderCard(
-                  icon: Icons.agriculture,
-                  warna: Colors.orange,
-                  judul: 'Pengingat Panen',
-                  deskripsi: 'Ingatkan untuk mencatat hasil panen',
-                  aktif: _panenEnabled,
-                  berikutnya: _formatNext(_panenNext),
-                  onToggle: _togglePanen,
-                  pilihanLabel: 'Ulangi setiap',
-                  pilihan: [
-                    for (final d in _intervalOptions)
-                      ChoiceChip(
-                        label: Text('$d hari'),
-                        selected: d == _panenInterval,
-                        onSelected: (_) => _updatePanen(interval: d),
-                      ),
-                  ],
-                  jam: _formatTime(_panenTime),
-                  onPilihJam: () async {
-                    final t = await _pickTime(_panenTime);
-                    if (t != null) await _updatePanen(time: t);
-                  },
-                ),
-                const SizedBox(height: 12),
-                _ReminderCard(
-                  icon: Icons.account_balance_wallet,
-                  warna: Colors.red,
-                  judul: 'Pengingat Pengeluaran',
-                  deskripsi: 'Ingatkan untuk mencatat pengeluaran bulanan',
-                  aktif: _pengeluaranEnabled,
-                  berikutnya: _formatNext(_pengeluaranNext),
-                  onToggle: _togglePengeluaran,
-                  pilihanLabel: 'Tanggal setiap bulan',
-                  pilihan: [
-                    for (final d in _dayOptions)
-                      ChoiceChip(
-                        label: Text('Tgl $d'),
-                        selected: d == _pengeluaranDay,
-                        onSelected: (_) => _updatePengeluaran(day: d),
-                      ),
-                  ],
-                  jam: _formatTime(_pengeluaranTime),
-                  onPilihJam: () async {
-                    final t = await _pickTime(_pengeluaranTime);
-                    if (t != null) await _updatePengeluaran(time: t);
-                  },
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.info_outline, size: 16, color: theme.colorScheme.onSurfaceVariant),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Pengingat dijadwalkan ulang setiap aplikasi dibuka. '
-                        'Buka aplikasi minimal sekali dalam 3 bulan agar pengingat tetap berjalan.',
-                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ? null
+          : SafeArea(
+              top: false,
+              child: CustomScrollView(
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _KartuPengingat(
+                            ikon: Gambar.panen,
+                            rona: Rona.hijau,
+                            judul: 'Catat panen',
+                            aktif: _panenEnabled,
+                            berikutnya: _panenNext,
+                            onUbah: _togglePanen,
+                            labelPilihan: 'Ulangi setiap',
+                            pilihan: {for (final d in _intervalOptions) d: '$d hari'},
+                            dipilih: _panenInterval,
+                            onPilih: (d) => _updatePanen(interval: d),
+                            jam: _panenTime,
+                            onJam: () async {
+                              final t = await pilihJam(context, 'Jam pengingat panen', _panenTime);
+                              if (t != null) await _updatePanen(time: t);
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          _KartuPengingat(
+                            ikon: Gambar.dompet,
+                            rona: Rona.kuning,
+                            judul: 'Catat pengeluaran',
+                            aktif: _pengeluaranEnabled,
+                            berikutnya: _pengeluaranNext,
+                            onUbah: _togglePengeluaran,
+                            labelPilihan: 'Tanggal setiap bulan',
+                            pilihan: {for (final d in _dayOptions) d: '$d'},
+                            dipilih: _pengeluaranDay,
+                            onPilih: (d) => _updatePengeluaran(day: d),
+                            jam: _pengeluaranTime,
+                            onJam: () async {
+                              final t = await pilihJam(context, 'Jam pengingat pengeluaran', _pengeluaranTime);
+                              if (t != null) await _updatePengeluaran(time: t);
+                            },
+                          ),
+                          const SizedBox(height: 24),
+                          const Spacer(),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 10,
+                              children: [
+                                Ikon(Gambar.lampu, ukuran: 20, warna: w.redup),
+                                Expanded(
+                                  child: Text(
+                                    'Buka aplikasi minimal sekali dalam 3 bulan agar pengingat tetap berjalan.',
+                                    style: huruf(14, warna: w.redup, tinggi: 1.45),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
     );
   }
 }
 
-class _ReminderCard extends StatelessWidget {
-  final IconData icon;
-  final MaterialColor warna;
-  final String judul;
-  final String deskripsi;
-  final bool aktif;
-  final String? berikutnya;
-  final ValueChanged<bool> onToggle;
-  final String pilihanLabel;
-  final List<Widget> pilihan;
-  final String jam;
-  final VoidCallback onPilihJam;
-
-  const _ReminderCard({
-    required this.icon,
-    required this.warna,
+class _KartuPengingat extends StatelessWidget {
+  const _KartuPengingat({
+    required this.ikon,
+    required this.rona,
     required this.judul,
-    required this.deskripsi,
     required this.aktif,
     required this.berikutnya,
-    required this.onToggle,
-    required this.pilihanLabel,
+    required this.onUbah,
+    required this.labelPilihan,
     required this.pilihan,
+    required this.dipilih,
+    required this.onPilih,
     required this.jam,
-    required this.onPilihJam,
+    required this.onJam,
   });
+
+  final Gambar ikon;
+  final Rona rona;
+  final String judul;
+  final bool aktif;
+  final DateTime? berikutnya;
+  final ValueChanged<bool> onUbah;
+  final String labelPilihan;
+
+  /// Nilai dan tulisannya.
+  final Map<int, String> pilihan;
+  final int dipilih;
+  final ValueChanged<int> onPilih;
+  final TimeOfDay jam;
+  final VoidCallback onJam;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final redup = theme.colorScheme.onSurfaceVariant;
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    final w = context.warna;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: w.lembaran, borderRadius: BorderRadius.circular(28)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            spacing: 12,
+            children: [
+              BulatIkon(ikon, rona: rona, ukuran: 50),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      judul,
+                      style: huruf(18, berat: tebal, warna: w.tinta),
+                    ),
+                    Text(
+                      !aktif
+                          ? 'Mati'
+                          : berikutnya == null
+                          ? ''
+                          : 'Berikutnya ${tanggalHari(berikutnya!)}',
+                      style: huruf(14, warna: w.redup),
+                    ),
+                  ],
+                ),
+              ),
+              Sakelar(nyala: aktif, onUbah: onUbah, label: 'Pengingat ${judul.toLowerCase()}'),
+            ],
+          ),
+          if (aktif) ...[
+            const SizedBox(height: 16),
+            Text(
+              labelPilihan,
+              style: huruf(15, berat: sedang, warna: w.tinta),
+            ),
+            const SizedBox(height: 9),
+            KisiCip(pilihan: pilihan, dipilih: dipilih, onPilih: onPilih, latar: w.kartu),
+            const SizedBox(height: 16),
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: warna.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, color: warnaTeks(context, warna)),
-                ),
-                const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(judul, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                      Text(deskripsi, style: TextStyle(fontSize: 12, color: redup)),
-                    ],
+                  child: Text(
+                    'Jam',
+                    style: huruf(15, berat: sedang, warna: w.tinta),
                   ),
                 ),
-                Switch(value: aktif, onChanged: onToggle),
+                Ketuk(
+                  onTap: onJam,
+                  label: 'Ganti jam, sekarang ${jamMenit(jam.hour, jam.minute)}',
+                  latar: w.kartu,
+                  sudut: 23,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 46),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        Ikon(Gambar.jam, ukuran: 20, warna: w.hijau, tebal: 2),
+                        Text(
+                          jamMenit(jam.hour, jam.minute),
+                          style: huruf(18, berat: tebal, warna: w.tinta),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
-            if (aktif) ...[
-              if (berikutnya != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.notifications_active_outlined, size: 16, color: theme.colorScheme.onPrimaryContainer),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          berikutnya!,
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: theme.colorScheme.onPrimaryContainer),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              Text(pilihanLabel, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: pilihan),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.access_time, color: redup),
-                title: const Text('Jam pengingat'),
-                trailing: FilledButton.tonal(onPressed: onPilihJam, child: Text(jam)),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }

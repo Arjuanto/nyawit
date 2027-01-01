@@ -1,8 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
-import '../theme/warna.dart';
 import '../services/pdf_service.dart';
+import '../theme/tema.dart';
+import '../theme/warna.dart';
+import '../utils/galat.dart';
+import '../utils/tanggal.dart';
+import '../widgets/halaman.dart';
+import '../widgets/hiasan.dart';
+import '../widgets/ikon.dart';
+import '../widgets/isian.dart';
+import '../widgets/kalender.dart';
+import '../widgets/lembar.dart';
+import '../widgets/logo.dart';
+import '../widgets/tombol.dart';
 
+enum _Jenis {
+  ringkasan('Ringkasan', 'Pendapatan, pengeluaran, dan laba tiap blok.', Gambar.berkas, Rona.biru, Color(0xFFCFE2F3)),
+  panen('Panen', 'Semua hasil panen per tanggal dan blok.', Gambar.panen, Rona.hijau, Color(0xFFCDEBDB)),
+  pengeluaran('Pengeluaran', 'Semua pengeluaran per kategori dan blok.', Gambar.dompet, Rona.kuning, Color(0xFFF8E3B8));
+
+  const _Jenis(this.judul, this.ket, this.ikon, this.rona, this.kertas);
+  final String judul;
+  final String ket;
+  final Gambar ikon;
+  final Rona rona;
+
+  /// Warna kotak di gambar contohnya.
+  final Color kertas;
+}
+
+/// Membuat laporan PDF untuk satu rentang tanggal, lalu membagikannya.
 class LaporanScreen extends StatefulWidget {
   const LaporanScreen({super.key});
 
@@ -11,244 +38,204 @@ class LaporanScreen extends StatefulWidget {
 }
 
 class _LaporanScreenState extends State<LaporanScreen> {
-  final _pdfService = PdfService.instance;
+  final _hariIni = hanyaTanggal(DateTime.now());
+  late final _pilihan = {
+    'Bulan ini': Periode.rentang(DateTime(_hariIni.year, _hariIni.month), _hariIni),
+    'Bulan lalu': Periode.bulan(_hariIni.year, _hariIni.month - 1),
+    'Tahun ini': Periode.rentang(DateTime(_hariIni.year), _hariIni),
+  };
+  late Periode _periode = _pilihan['Bulan ini']!;
 
-  DateTime _dari = DateTime(DateTime.now().year, DateTime.now().month, 1);
-  DateTime _sampai = DateUtils.dateOnly(DateTime.now());
+  /// Pilihan yang menyala, atau -1 untuk tanggal pilihan sendiri. Dicatat terpisah dari
+  /// [_periode] karena di bulan Januari "Bulan ini" dan "Tahun ini" sama persis.
+  int _ruas = 0;
+  _Jenis _jenis = _Jenis.ringkasan;
 
-  String _formatTanggal(DateTime date) {
-    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  DateTime get _dari => _periode.dari!;
+  DateTime get _sampai => _periode.sampai!;
+
+  Future<void> _pilihDari() async {
+    final t = await pilihTanggal(context, _dari, aksi: 'Mulai');
+    if (t != null) _pakai(Periode.rentang(t, t.isAfter(_sampai) ? t : _sampai));
   }
 
-  Future<void> _pickDari() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _dari,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
-    );
-    if (picked == null) return;
-    setState(() {
-      _dari = picked;
-      if (_sampai.isBefore(picked)) _sampai = picked;
-    });
+  Future<void> _pilihSampai() async {
+    final t = await pilihTanggal(context, _sampai, aksi: 'Sampai');
+    if (t != null) _pakai(Periode.rentang(t.isBefore(_dari) ? t : _dari, t));
   }
 
-  Future<void> _pickSampai() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _sampai,
-      firstDate: _dari,
-      lastDate: DateTime.now(),
-    );
-    if (picked != null) setState(() => _sampai = picked);
-  }
-
-  String _kodeTanggal(DateTime d) =>
-      '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
+  void _pakai(Periode periode, {int ruas = -1}) => setState(() {
+    _periode = periode;
+    _ruas = ruas;
+  });
 
   /// Builds the PDF and opens the system share sheet (save to Files/Drive, WhatsApp, print).
   /// Writing to /storage/emulated/0/Download directly fails on Android 11+.
-  Future<void> _generateAndShare(String tipe) async {
-    _showLoading();
-    try {
-      final doc = switch (tipe) {
-        'panen' => await _pdfService.generateLaporanPanen(dari: _dari, sampai: _sampai),
-        'pengeluaran' => await _pdfService.generateLaporanPengeluaran(dari: _dari, sampai: _sampai),
-        _ => await _pdfService.generateLaporanRingkasan(dari: _dari, sampai: _sampai),
+  Future<void> _buat() async {
+    String kode(DateTime t) => t.toIso8601String().substring(0, 10).replaceAll('-', '');
+    final bytes = await tunggu(context, 'Gagal membuat laporan', () async {
+      final pdf = PdfService.instance;
+      final doc = await switch (_jenis) {
+        _Jenis.ringkasan => pdf.generateLaporanRingkasan(dari: _dari, sampai: _sampai),
+        _Jenis.panen => pdf.generateLaporanPanen(dari: _dari, sampai: _sampai),
+        _Jenis.pengeluaran => pdf.generateLaporanPengeluaran(dari: _dari, sampai: _sampai),
       };
-      final bytes = await doc.save();
-
-      if (!mounted) return;
-      Navigator.pop(context);
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: 'laporan_${tipe}_${_kodeTanggal(_dari)}-${_kodeTanggal(_sampai)}.pdf',
-      );
+      return doc.save();
+    });
+    if (bytes == null) return;
+    try {
+      await Printing.sharePdf(bytes: bytes, filename: 'laporan_${_jenis.name}_${kode(_dari)}-${kode(_sampai)}.pdf');
     } catch (e) {
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal membuat laporan: $e'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      if (mounted) pesan(context, 'Gagal membagikan laporan: ${pesanGalat(e)}', galat: true);
     }
-  }
-
-  void _showLoading() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
+    final w = context.warna;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Laporan PDF', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: theme.colorScheme.surface,
-        surfaceTintColor: Colors.transparent,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // === PERIODE ===
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
+      appBar: kepalaLayar(context, 'Laporan PDF'),
+      body: DuaLapis(
+        atas: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            spacing: 14,
+            children: [
+              Ruas(
+                pilihan: _pilihan.keys.toList(),
+                aktif: _ruas,
+                ukuranHuruf: 15,
+                onPilih: (i) => _pakai(_pilihan.values.elementAt(i), ruas: i),
+              ),
+              KotakRentang(
+                dari: tanggalPendek(_dari),
+                sampai: tanggalPendek(_sampai),
+                onDari: _pilihDari,
+                onSampai: _pilihSampai,
+              ),
+            ],
+          ),
+        ),
+        bawah: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const JudulBagian('Isi laporan'),
+            const SizedBox(height: 16),
+            Row(spacing: 10, children: [for (final j in _Jenis.values) Expanded(child: _pilihJenis(j))]),
+            const SizedBox(height: 16),
+            Container(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              decoration: BoxDecoration(color: w.kartu, borderRadius: BorderRadius.circular(24)),
+              child: Row(
+                spacing: 18,
                 children: [
-                  const Text('Periode Laporan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: _pickDari,
-                          child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'Dari',
-                              suffixIcon: Icon(Icons.expand_more, size: 20),
-                              isDense: true,
-                            ),
-                            child: Text(_formatTanggal(_dari)),
-                          ),
+                  _Kertas(_jenis.kertas),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 6,
+                      children: [
+                        Text(
+                          'Laporan ${_jenis.judul}',
+                          style: huruf(18, berat: tebal, warna: w.tinta, tinggi: 1.3),
                         ),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Icon(Icons.arrow_forward, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                      ),
-                      Expanded(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: _pickSampai,
-                          child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'Sampai',
-                              suffixIcon: Icon(Icons.expand_more, size: 20),
-                              isDense: true,
-                            ),
-                            child: Text(_formatTanggal(_sampai)),
-                          ),
-                        ),
-                      ),
-                    ],
+                        Text(_jenis.ket, style: huruf(15, warna: w.redup, tinggi: 1.45)),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
+            const SizedBox(height: 24),
+            const Spacer(),
+            Tombol('Buat dan bagikan PDF', ikon: Gambar.bagikan, onTap: _buat),
+            const SizedBox(height: 10),
+            Text(
+              'Bisa disimpan, dicetak, atau dikirim lewat WhatsApp',
+              textAlign: TextAlign.center,
+              style: huruf(14, warna: w.redup),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-          const SizedBox(height: 20),
-          Text('Pilih Laporan', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-
-          // === PILIHAN LAPORAN ===
-          _LaporanTile(
-            icon: Icons.summarize,
-            color: Colors.blue,
-            title: 'Laporan Ringkasan',
-            subtitle: 'Rangkuman pendapatan, pengeluaran, dan laba per blok',
-            onTap: () => _generateAndShare('ringkasan'),
-          ),
-
-          const SizedBox(height: 8),
-
-          _LaporanTile(
-            icon: Icons.agriculture,
-            color: Colors.orange,
-            title: 'Laporan Panen',
-            subtitle: 'Detail semua hasil panen per tanggal dan blok',
-            onTap: () => _generateAndShare('panen'),
-          ),
-
-          const SizedBox(height: 8),
-
-          _LaporanTile(
-            icon: Icons.account_balance_wallet,
-            color: Colors.red,
-            title: 'Laporan Pengeluaran',
-            subtitle: 'Detail semua pengeluaran per kategori dan blok',
-            onTap: () => _generateAndShare('pengeluaran'),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.info_outline, size: 16, color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Setelah dibuat, PDF bisa disimpan ke File atau Drive, dicetak, atau dikirim lewat WhatsApp.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
+  Widget _pilihJenis(_Jenis j) {
+    final w = context.warna;
+    return Ketuk(
+      onTap: () => setState(() => _jenis = j),
+      dipilih: j == _jenis,
+      latar: w.kartu,
+      garis: BorderSide(color: j == _jenis ? w.isi : Colors.transparent, width: 2.5),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 17, 6, 16),
+        child: Column(
+          spacing: 9,
+          children: [
+            BulatIkon(j.ikon, rona: j.rona, ukuran: 50),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                j.judul,
+                style: huruf(15, berat: sedang, warna: w.tinta),
               ),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _LaporanTile extends StatelessWidget {
-  final IconData icon;
-  final MaterialColor color;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+/// Gambar kecil selembar laporan. Kertas selalu putih, juga di mode gelap.
+class _Kertas extends StatelessWidget {
+  const _Kertas(this.warna);
+  final Color warna;
 
-  const _LaporanTile({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
+  static const _garis = [(5, 2), (4, 3), (6, 2), (5, 3), (4, 2)];
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
+    Widget blok(double tinggi, double sudut, Color warna, {double? lebar}) => Container(
+      width: lebar,
+      height: tinggi,
+      decoration: BoxDecoration(color: warna, borderRadius: BorderRadius.circular(sudut)),
+    );
+    const tinta = Color(0xFF10201A);
+    return ExcludeSemantics(
+      child: Container(
+        width: 130,
+        height: 184,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: const [BoxShadow(color: Color(0x2E10201A), blurRadius: 14, offset: Offset(0, 3))],
+        ),
+        child: Column(
+          spacing: 11,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                blok(8, 4, tinta, lebar: 46),
+                const CustomPaint(
+                  size: Size.square(18),
+                  painter: PelukisLogo(daun: Color(0xFF0B7A4B), batang: tinta, alas: Colors.white),
                 ),
-                child: Icon(icon, color: warnaTeks(context, color), size: 28),
+              ],
+            ),
+            Row(spacing: 5, children: [for (var i = 0; i < 3; i++) Expanded(child: blok(20, 4, warna))]),
+            for (final (kiri, kanan) in _garis)
+              Row(
+                spacing: 6,
+                children: [
+                  Expanded(flex: kiri, child: blok(5, 3, const Color(0xFFDCE3DF))),
+                  Expanded(flex: kanan, child: blok(5, 3, const Color(0xFFDCE3DF))),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 2),
-                    Text(subtitle, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-              Icon(Icons.ios_share, size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ],
-          ),
+          ],
         ),
       ),
     );

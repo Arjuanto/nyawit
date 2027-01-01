@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../theme/tema.dart';
+import '../theme/warna.dart';
+import '../widgets/hiasan.dart';
+import '../widgets/logo.dart';
 
+/// Layar pembuka. Ketuk untuk langsung masuk.
 class SplashScreen extends StatefulWidget {
   final Widget nextScreen;
 
@@ -10,30 +16,31 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _fadeAnim;
-  late Animation<double> _scaleAnim;
+  late final _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..forward();
+  late final _fade = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
+  late final _scale = Tween<double>(
+    begin: 0.8,
+    end: 1,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
+  bool _pindah = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
-    _fadeAnim = Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(parent: _controller, curve: Curves.easeIn));
-    _scaleAnim = Tween<double>(begin: 0.8, end: 1).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
-    _controller.forward();
+    Future.delayed(const Duration(milliseconds: 2500), _lanjut);
+  }
 
-    Future.delayed(const Duration(milliseconds: 2500), () {
-      if (mounted) {
-        Navigator.pushReplacement(
-          context,
-          PageRouteBuilder(
-            pageBuilder: (_, __, ___) => widget.nextScreen,
-            transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-            transitionDuration: const Duration(milliseconds: 500),
-          ),
-        );
-      }
-    });
+  void _lanjut() {
+    if (!mounted || _pindah) return;
+    _pindah = true;
+    Navigator.pushReplacement(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (_, _, _) => widget.nextScreen,
+        transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+        transitionDuration: const Duration(milliseconds: 500),
+      ),
+    );
   }
 
   @override
@@ -43,48 +50,49 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF1B5E20), Color(0xFF43A047)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: Center(
-          child: FadeTransition(
-            opacity: _fadeAnim,
-            child: ScaleTransition(
-              scale: _scaleAnim,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
+  Widget build(BuildContext context) => AnnotatedRegion(
+    value: SystemUiOverlayStyle.light.copyWith(systemNavigationBarColor: const Color(0xFF0A3A29)),
+    child: GestureDetector(
+      onTap: _lanjut,
+      child: Scaffold(
+        backgroundColor: Warna.hutan,
+        body: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: FadeTransition(
+                  opacity: _fade,
+                  child: ScaleTransition(
+                    scale: _scale,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        children: [
+                          const LogoNyawit(ukuran: 184, alas: Warna.hutan),
+                          const SizedBox(height: 20),
+                          Text(
+                            'Nyawit',
+                            style: huruf(46, berat: tebal, warna: Colors.white, tinggi: 1.1),
+                          ),
+                          const SizedBox(height: 8),
+                          Text('Catatan kebun sawitmu', style: huruf(17, warna: Warna.teksHutan)),
+                        ],
+                      ),
                     ),
-                    child: const Icon(Icons.park, size: 72, color: Colors.white),
                   ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Nyawit',
-                    style: TextStyle(fontSize: 36, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 2),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Manajemen Kebun Sawit',
-                    style: TextStyle(fontSize: 14, color: Colors.white.withValues(alpha: 0.8)),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            const ClipRRect(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(40)),
+              child: SizedBox(
+                height: 190,
+                child: PolaTitik(alas: Color(0xFF0A3A29), titik: Warna.titikHutan, jari: 4),
+              ),
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

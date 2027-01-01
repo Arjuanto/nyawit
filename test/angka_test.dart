@@ -49,5 +49,43 @@ void main() {
     expect(formatRupiahRingkas(1200000000), 'Rp 1,2 M');
     expect(formatRupiahRingkas(-3500), '-Rp 3,5 rb');
     expect(formatRupiahRingkas(750), 'Rp 750');
+    expect(formatRupiahRingkas(3150000), 'Rp 3,2 jt'); // 3.15 is 3.1499... as a double
+    expect(formatRupiahRingkas(999900), 'Rp 1 jt');
+    expect(formatRupiahRingkas(155017760), 'Rp 155 jt');
+  });
+
+  test('formatRupiah rounds to whole rupiah and puts the minus first', () {
+    expect(formatRupiah(19443000), 'Rp 19.443.000');
+    expect(formatRupiah(5511450.4), 'Rp 5.511.450');
+    expect(formatRupiah(-204000), '\u2212Rp 204.000');
+    expect(formatRupiah(0), 'Rp 0');
+  });
+
+  test('ketikAngka builds a number one key at a time', () {
+    String ketik(String tombol, {String awal = '', int maks = 6}) =>
+        tombol.split(' ').fold(awal, (isi, t) => ketikAngka(isi, t, maksDigit: maks));
+
+    expect(ketik('1 9 0 0'), '1900');
+    expect(ketik('0 0 5'), '5'); // no leading zeros
+    expect(ketik('000 2'), '2');
+    expect(ketik('1 9 0 0 , 5 5 5'), '1900,55'); // two decimals at most
+    expect(ketik(', 5'), '0,5');
+    expect(ketik('1 , , 5'), '1,5');
+    expect(ketik('3 1 5 0 000', maks: 10), '3150000');
+    expect(ketik('1 2 3 4 5 6 7'), '123456');
+    expect(ketik('000', awal: '12345'), '12345'); // does not fit, so nothing is added
+    expect(ketik('< <', awal: '12'), '');
+    expect(ketik('<'), '');
+    expect(ketik('<', awal: '12,'), '12');
+  });
+
+  test('tampilAngka and isiAngka convert between keypad and screen', () {
+    expect(tampilAngka(''), '0');
+    expect(tampilAngka('1900'), '1.900');
+    expect(tampilAngka('2500,5'), '2.500,5');
+    expect(tampilAngka('12,'), '12,');
+    for (final v in <double>[640, 1900.5, 3150000, 12.25]) {
+      expect(parseRupiah(tampilAngka(isiAngka(v))), v);
+    }
   });
 }

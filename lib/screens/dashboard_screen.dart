@@ -1,730 +1,494 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../database/database_helper.dart';
+import '../models/catatan.dart';
+import '../models/ringkasan_blok.dart';
+import '../theme/tema.dart';
 import '../theme/warna.dart';
 import '../utils/angka.dart';
-import 'package:fl_chart/fl_chart.dart';
-import '../database/database_helper.dart';
+import '../utils/ikut_data.dart';
+import '../utils/tanggal.dart';
+import '../utils/tren.dart';
+import '../widgets/halaman.dart';
+import '../widgets/hiasan.dart';
+import '../widgets/ikon.dart';
+import '../widgets/kalender.dart';
+import '../widgets/logo.dart';
+import '../widgets/tombol.dart';
+import '../widgets/transaksi_card.dart';
+import 'backup_screen.dart';
+import 'blok_form_screen.dart';
+import 'cari_screen.dart';
+import 'catat_screen.dart';
+import 'detail_blok_screen.dart';
+import 'grafik_blok_screen.dart';
+import 'lainnya_screen.dart';
+import 'tren_screen.dart';
 
+typedef _Isi = ({double masuk, double keluar, List<RingkasanBlok> blok, List<BulanTren> tren, List<Catatan> catatan});
+
+/// Tab Beranda: laba, tren singkat, panen tiap blok, dan catatan terbaru.
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  State<DashboardScreen> createState() => DashboardScreenState();
+  State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class DashboardScreenState extends State<DashboardScreen> {
-  final _dbHelper = DatabaseHelper.instance;
-
-  double _totalPendapatan = 0;
-  double _totalPengeluaran = 0;
-  double _totalBerat = 0;
-  List<Map<String, dynamic>> _ringkasanBlok = [];
-  List<Map<String, dynamic>> _chartBulanan = [];
-  List<Map<String, dynamic>> _chartKategori = [];
-
-  // Filter: null = semua waktu, otherwise bulan tertentu
-  DateTime? _selectedMonth;
-
-  static const _bulanNama = [
-    '', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-  ];
+class _DashboardScreenState extends State<DashboardScreen> with IkutData {
+  _Isi? _isi;
 
   @override
-  void initState() {
-    super.initState();
-    refreshData();
+  Future<void> muat() async {
+    final db = DatabaseHelper.instance;
+    final p = periodeAktif.value;
+    final isi = (
+      masuk: await db.getTotalPendapatan(dari: p.batasDari, sampai: p.batasSampai),
+      keluar: await db.getTotalPengeluaran(dari: p.batasDari, sampai: p.batasSampai),
+      blok: (await db.getRingkasanPerBlok(dari: p.batasDari, sampai: p.batasSampai)).map(RingkasanBlok.new).toList(),
+      tren: [for (final r in await db.getPendapatanPengeluaranBulanan(6)) BulanTren.dari(r)],
+      catatan: await db.getCatatan(),
+    );
+    if (mounted) setState(() => _isi = isi);
   }
 
-  String? get _dari => _selectedMonth?.toIso8601String();
-  String? get _sampai {
-    if (_selectedMonth == null) return null;
-    final next = DateTime(_selectedMonth!.year, _selectedMonth!.month + 1);
-    return next.toIso8601String();
-  }
+  void _buka(Widget layar) => Navigator.push(context, MaterialPageRoute(builder: (_) => layar));
 
-  String get _periodeLabel {
-    if (_selectedMonth == null) return 'Semua Waktu';
-    return '${_bulanNama[_selectedMonth!.month]} ${_selectedMonth!.year}';
-  }
+  @override
+  Widget build(BuildContext context) => switch (_isi) {
+    null => ColoredBox(color: context.warna.dasar, child: const SizedBox.expand()),
+    final isi when isi.catatan.isEmpty => _mulai(adaBlok: isi.blok.isNotEmpty),
+    final isi => _ringkasan(isi),
+  };
 
-  Future<void> refreshData() async {
-    final pendapatan = await _dbHelper.getTotalPendapatan(dari: _dari, sampai: _sampai);
-    final pengeluaran = await _dbHelper.getTotalPengeluaran(dari: _dari, sampai: _sampai);
-    final berat = await _dbHelper.getTotalBeratPanen(dari: _dari, sampai: _sampai);
-    final ringkasan = await _dbHelper.getRingkasanPerBlok(dari: _dari, sampai: _sampai);
-    final chartBulanan = await _dbHelper.getPendapatanPengeluaranBulanan(6);
-    final chartKategori = await _dbHelper.getPengeluaranPerKategori(dari: _dari, sampai: _sampai);
-    if (!mounted) return;
-    setState(() {
-      _totalPendapatan = pendapatan;
-      _totalPengeluaran = pengeluaran;
-      _totalBerat = berat;
-      _ringkasanBlok = ringkasan;
-      _chartBulanan = chartBulanan;
-      _chartKategori = chartKategori;
-    });
-  }
-
-  void _showPeriodPicker() {
-    final now = DateTime.now();
-    DateTime tempSelected = _selectedMonth ?? DateTime(now.year, now.month);
-
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+  Widget _kepala({required bool denganPeriode}) {
+    final w = context.warna;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
+      child: Row(
+        children: [
+          const LogoBulat(),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Nyawit',
+                  style: huruf(18, berat: tebal, warna: w.tinta),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (denganPeriode)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
+              child: Pil(periodeAktif.value.label, latar: w.lembaran, onTap: () => pilihPeriode(context)),
+            ),
+          const SizedBox(width: 8),
+          TombolIkon(Gambar.menu, label: 'Menu lainnya', onTap: () => _buka(const LainnyaScreen())),
+        ],
       ),
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    );
+  }
+
+  /// Sebelum ada satu catatan pun: langkah memulai, bukan angka nol di mana-mana.
+  Widget _mulai({required bool adaBlok}) {
+    final w = context.warna;
+    return DuaLapis(
+      kepala: _kepala(denganPeriode: false),
+      atas: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 26),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Laba bersih', style: huruf(15, warna: w.redup)),
+            const AngkaBesar('Rp 0', ukuran: 44),
+            const SizedBox(height: 10),
+            Text(
+              'Angkanya terisi sendiri setelah kamu mencatat panen dan pengeluaran.',
+              style: huruf(16, warna: w.redup, tinggi: 1.5),
+            ),
+          ],
+        ),
+      ),
+      jarak: const EdgeInsets.fromLTRB(16, 24, 16, 20),
+      bawah: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Mulai dari sini',
+                style: huruf(19, berat: tebal, warna: w.tinta),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _Langkah(
+            nomor: 1,
+            judul: 'Tambah blok',
+            ket: 'Nama, luas, dan jumlah pohon',
+            sekarang: !adaBlok,
+            selesai: adaBlok,
+            onTap: () => _buka(const BlokFormScreen()),
+          ),
+          _Langkah(
+            nomor: 2,
+            judul: 'Catat panen',
+            ket: adaBlok ? 'Berat dan harga, langsung terhitung' : 'Bisa setelah ada satu blok',
+            sekarang: adaBlok,
+            onTap: adaBlok ? () => catatBaru(context) : null,
+          ),
+          _Langkah(
+            nomor: 3,
+            judul: 'Catat pengeluaran',
+            ket: 'Pupuk, upah, BBM, dan lainnya',
+            onTap: () => catatBaru(context, pengeluaran: true),
+          ),
+          const SizedBox(height: 8),
+          Tombol(
+            'Pulihkan data dari HP lama',
+            jenis: JenisTombol.kartu,
+            ikon: Gambar.urungkan,
+            onTap: () => pulihkanDariFile(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ringkasan(_Isi isi) {
+    final w = context.warna;
+    final p = periodeAktif.value;
+    final laba = isi.masuk - isi.keluar;
+    final berat = isi.blok.fold(0.0, (j, b) => j + b.berat);
+    return DuaLapis(
+      kepala: _kepala(denganPeriode: true),
+      atas: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(laba < 0 ? 'Rugi bersih' : 'Laba bersih', style: huruf(15, warna: w.redup)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AngkaBesar(formatRupiah(laba.abs()), ukuran: 44, warna: laba < 0 ? w.merah : null),
+            ),
+            const SizedBox(height: 18),
+            _trenSingkat(isi),
+            const SizedBox(height: 18),
+            _kartuPanen(berat),
+          ],
+        ),
+      ),
+      jarak: EdgeInsets.zero,
+      bawah: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _panenTiapBlok(isi.blok, berat),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(20, 10, 8, 14), // kanan 8: ikon cari rata dengan tepi baris
+              decoration: lembaranPutih(w),
+              child: _terbaru(isi.catatan.where((c) => p.memuat(c.tanggal)).take(4).toList()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _trenSingkat(_Isi isi) {
+    final w = context.warna;
+    final puncak = isi.tren.fold(1.0, (m, b) => math.max(m, math.max(b.masuk, b.keluar)));
+    Widget jumlah(Gambar ikon, Color warna, double nilai) => Row(
+      spacing: 8,
+      children: [
+        Ikon(ikon, ukuran: 18, warna: warna, tebal: 2.4),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatRupiah(nilai),
+              style: huruf(16, berat: sedang, warna: w.tinta),
+            ),
+          ),
+        ),
+      ],
+    );
+    Widget batang(double nilai, Color warna) => Container(
+      width: 5,
+      height: math.max(5, nilai / puncak * 58),
+      decoration: BoxDecoration(color: nilai > 0 ? warna : w.mati, borderRadius: BorderRadius.circular(3)),
+    );
+    return Ketuk(
+      onTap: () => _buka(const TrenScreen()),
+      label: 'Masuk ${formatRupiah(isi.masuk)}, keluar ${formatRupiah(isi.keluar)}. Lihat tren 6 bulan',
+      sudut: 14,
+      child: SizedBox(
+        height: 60,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                spacing: 8,
+                children: [
+                  Flexible(child: jumlah(Gambar.naik, w.hijau, isi.masuk)),
+                  Flexible(child: jumlah(Gambar.turun, w.merah, isi.keluar)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: 10,
               children: [
-                Container(
-                  width: 40, height: 4,
-                  decoration: BoxDecoration(color: Theme.of(context).colorScheme.outlineVariant, borderRadius: BorderRadius.circular(2)),
-                ),
-                const SizedBox(height: 16),
-                Text('Pilih Periode', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 16),
-
-                // Year selector
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.chevron_left),
-                      onPressed: () => setSheetState(() => tempSelected = DateTime(tempSelected.year - 1, tempSelected.month)),
-                    ),
-                    Text('${tempSelected.year}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                    IconButton(
-                      icon: const Icon(Icons.chevron_right),
-                      onPressed: tempSelected.year >= now.year
-                          ? null
-                          : () => setSheetState(() => tempSelected = DateTime(tempSelected.year + 1, tempSelected.month)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-
-                // Month grid
-                GridView.count(
-                  crossAxisCount: 4,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 2,
-                  children: List.generate(12, (i) {
-                    final month = i + 1;
-                    final isSelected = tempSelected.month == month;
-                    final isFuture = tempSelected.year == now.year && month > now.month;
-                    return GestureDetector(
-                      onTap: isFuture ? null : () => setSheetState(() => tempSelected = DateTime(tempSelected.year, month)),
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: isSelected ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          _bulanNama[month],
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: isFuture ? Theme.of(context).colorScheme.outlineVariant : isSelected ? Colors.white : Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-                const SizedBox(height: 16),
-
-                // Action buttons
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          setState(() => _selectedMonth = null);
-                          refreshData();
-                        },
-                        child: const Text('Semua Waktu'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          setState(() => _selectedMonth = tempSelected);
-                          refreshData();
-                        },
-                        child: const Text('Terapkan'),
-                      ),
-                    ),
-                  ],
-                ),
+                for (final b in isi.tren)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    spacing: 2,
+                    children: [batang(b.masuk, w.isi), batang(b.keluar, w.keluar)],
+                  ),
               ],
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  static const _pieColors = [
-    Color(0xFFEF5350), Color(0xFFFF7043), Color(0xFFFFCA28),
-    Color(0xFF66BB6A), Color(0xFF42A5F5), Color(0xFFAB47BC),
-    Color(0xFF26C6DA), Color(0xFF8D6E63), Color(0xFFEC407A),
-  ];
-
-  Widget _buildBarChart(ThemeData theme) {
-    final maxVal = _chartBulanan.fold<double>(0, (prev, d) {
-      final p = d['pendapatan'] as double;
-      final e = d['pengeluaran'] as double;
-      return p > prev ? p : (e > prev ? e : prev);
-    });
-
-    return BarChart(
-      BarChartData(
-        alignment: BarChartAlignment.spaceAround,
-        maxY: maxVal * 1.2,
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            getTooltipItem: (group, groupIndex, rod, rodIndex) {
-              final label = rodIndex == 0 ? 'Pendapatan' : 'Pengeluaran';
-              return BarTooltipItem(
-                '$label\n${_formatRupiah(rod.toY)}',
-                const TextStyle(color: Colors.white, fontSize: 11),
-              );
-            },
-          ),
+          ],
         ),
-        titlesData: FlTitlesData(
-          show: true,
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              getTitlesWidget: (value, meta) {
-                final i = value.toInt();
-                if (i < 0 || i >= _chartBulanan.length) return const SizedBox();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    _bulanNama[_chartBulanan[i]['bulan'] as int],
-                    style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                );
-              },
-              reservedSize: 28,
-            ),
-          ),
-          leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        ),
-        gridData: const FlGridData(show: false),
-        borderData: FlBorderData(show: false),
-        barGroups: List.generate(_chartBulanan.length, (i) {
-          final d = _chartBulanan[i];
-          return BarChartGroupData(
-            x: i,
-            barRods: [
-              BarChartRodData(
-                toY: d['pendapatan'] as double,
-                color: Colors.green.shade400,
-                width: 12,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-              ),
-              BarChartRodData(
-                toY: d['pengeluaran'] as double,
-                color: Colors.red.shade400,
-                width: 12,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-              ),
-            ],
-          );
-        }),
       ),
     );
   }
 
-  Widget _buildPieChart(ThemeData theme) {
-    final total = _chartKategori.fold<double>(0, (s, k) => s + (k['total'] as num).toDouble());
-    return PieChart(
-      PieChartData(
-        sectionsSpace: 2,
-        centerSpaceRadius: 28,
-        sections: List.generate(_chartKategori.length, (i) {
-          final k = _chartKategori[i];
-          final value = (k['total'] as num).toDouble();
-          final pct = total > 0 ? (value / total * 100) : 0;
-          return PieChartSectionData(
-            color: _pieColors[i % _pieColors.length],
-            value: value,
-            title: '${pct.toStringAsFixed(0)}%',
-            titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-            radius: 40,
-          );
-        }),
-      ),
-    );
-  }
-
-  String _formatRupiah(double value) {
-    final formatted = value.toStringAsFixed(0).replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (m) => '${m[1]}.',
-    );
-    return 'Rp $formatted';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final laba = _totalPendapatan - _totalPengeluaran;
-    final theme = Theme.of(context);
-
-    return RefreshIndicator(
-      onRefresh: refreshData,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-        children: [
-          // === PERIOD FILTER ===
-          GestureDetector(
-            onTap: _showPeriodPicker,
+  Widget _kartuPanen(double berat) {
+    final p = periodeAktif.value;
+    return Ketuk(
+      onTap: () => tabAktif.value = Halaman.panen,
+      sudut: 22,
+      potong: true,
+      child: PolaTitik(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Align(
+            alignment: Alignment.centerLeft,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: _selectedMonth != null ? theme.colorScheme.primaryContainer : Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+              decoration: BoxDecoration(color: Warna.hutan, borderRadius: BorderRadius.circular(14)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.calendar_month, size: 18, color: _selectedMonth != null ? theme.colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant),
-                  const SizedBox(width: 8),
                   Text(
-                    _periodeLabel,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: _selectedMonth != null ? theme.colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    p.bulanIni() ? 'Panen bulan ini' : 'Panen ${p.kalimat}',
+                    style: huruf(14, warna: Warna.teksHutan),
                   ),
-                  const Spacer(),
-                  if (_selectedMonth != null)
-                    GestureDetector(
-                      onTap: () {
-                        setState(() => _selectedMonth = null);
-                        refreshData();
-                      },
-                      child: Icon(Icons.close, size: 18, color: theme.colorScheme.primary),
-                    )
-                  else
-                    Icon(Icons.expand_more, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  AngkaBesar('${formatAngka(berat)} kg', ukuran: 26, warna: Colors.white),
                 ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
 
-          // === LABA / RUGI CARD ===
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: laba >= 0
-                    ? [const Color(0xFF2E7D32), const Color(0xFF66BB6A)]
-                    : [const Color(0xFFC62828), const Color(0xFFEF5350)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
+  Widget _panenTiapBlok(List<RingkasanBlok> blok, double berat) {
+    final w = context.warna;
+    final urut = [...blok]..sort((a, b) => b.berat.compareTo(a.berat));
+    // Lima cincin selebar layar. Blok yang lebih banyak bisa digeser.
+    final lebar = math.max(66.0, (MediaQuery.sizeOf(context).width - 28) / 5);
+    Widget kolom({required VoidCallback onTap, required String label, required Widget gambar, required String teks}) =>
+        SizedBox(
+          width: lebar,
+          child: Ketuk(
+            onTap: onTap,
+            label: label,
+            sudut: 18,
             child: Column(
+              spacing: 7,
+              children: [
+                gambar,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text(
+                    teks,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
+                    style: huruf(13, warna: w.tinta),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 20, right: 12),
+            child: JudulBagian(
+              'Panen tiap blok',
+              ket: berat > 0
+                  ? 'Bagian dari ${formatAngka(berat)} kg'
+                  : 'Belum ada panen di ${periodeAktif.value.kalimat}',
+              kanan: TombolTeks('Bandingkan', onTap: () => _buka(const GrafikBlokScreen())),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      laba >= 0 ? Icons.trending_up : Icons.trending_down,
-                      color: Colors.white70,
-                      size: 20,
+                for (final b in urut)
+                  kolom(
+                    onTap: () => bukaDetailBlok(context, b.id),
+                    label: '${b.nama}, ${berat > 0 ? (b.berat / berat * 100).round() : 0}% dari panen',
+                    gambar: Cincin(
+                      ukuran: 58,
+                      tebal: 4,
+                      bagian: berat > 0 ? b.berat / berat : 0,
+                      child: Text(
+                        '${berat > 0 ? (b.berat / berat * 100).round() : 0}%',
+                        textScaler: TextScaler.noScaling,
+                        style: huruf(15, berat: tebal, warna: w.tinta),
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      laba >= 0 ? 'Laba Bersih' : 'Rugi Bersih',
-                      style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white70),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _formatRupiah(laba.abs()),
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
+                    teks: blokSingkat(b.nama),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(child: _MiniStat(label: 'Pendapatan', value: _formatRupiah(_totalPendapatan))),
-                    const SizedBox(width: 16),
-                    Expanded(child: _MiniStat(label: 'Pengeluaran', value: _formatRupiah(_totalPengeluaran))),
-                  ],
+                kolom(
+                  onTap: () => _buka(const BlokFormScreen()),
+                  label: 'Tambah blok',
+                  gambar: Container(
+                    width: 58,
+                    height: 58,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: w.kartu, shape: BoxShape.circle),
+                    child: Ikon(Gambar.tambah, ukuran: 26, warna: w.hijau, tebal: 2.2),
+                  ),
+                  teks: 'Tambah',
                 ),
               ],
             ),
           ),
-
-          const SizedBox(height: 16),
-
-          // === STAT ROW ===
-          Row(
-            children: [
-              Expanded(
-                child: _StatCard(
-                  icon: Icons.agriculture,
-                  iconColor: Colors.orange,
-                  iconBgColor: Colors.orange.withValues(alpha: 0.15),
-                  title: 'Total Panen',
-                  value: '${formatAngka(_totalBerat)} kg',
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _StatCard(
-                  icon: Icons.grid_view,
-                  iconColor: Colors.blue,
-                  iconBgColor: Colors.blue.withValues(alpha: 0.15),
-                  title: 'Jumlah Blok',
-                  value: '${_ringkasanBlok.length}',
-                ),
-              ),
-            ],
-          ),
-
-          // === BAR CHART: PENDAPATAN VS PENGELUARAN ===
-          if (_chartBulanan.any((d) => (d['pendapatan'] as double) > 0 || (d['pengeluaran'] as double) > 0)) ...[
-            const SizedBox(height: 16),
-            _Section(
-              title: 'Pendapatan vs Pengeluaran',
-              subtitle: '6 bulan terakhir',
-              child: Column(
-                children: [
-                  SizedBox(height: 200, child: _buildBarChart(theme)),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _Legend(color: Colors.green.shade400, label: 'Pendapatan'),
-                      const SizedBox(width: 16),
-                      _Legend(color: Colors.red.shade400, label: 'Pengeluaran'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // === PIE CHART: PENGELUARAN PER KATEGORI ===
-          if (_chartKategori.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _Section(
-              title: 'Pengeluaran per Kategori',
-              subtitle: _periodeLabel,
-              child: Row(
-                children: [
-                  SizedBox(width: 140, height: 140, child: _buildPieChart(theme)),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: List.generate(_chartKategori.length, (i) {
-                        final k = _chartKategori[i];
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Row(
-                            children: [
-                              Expanded(child: _Legend(color: _pieColors[i % _pieColors.length], label: '${k['kategori']}')),
-                              Text(
-                                formatRupiahRingkas((k['total'] as num).toDouble()),
-                                style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // === RINGKASAN PER BLOK ===
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Text('Ringkasan per Blok', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-              const Spacer(),
-              Text('${_ringkasanBlok.length} blok', style: theme.textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          if (_ringkasanBlok.isEmpty)
-            _EmptyState(
-              icon: Icons.grid_view_outlined,
-              title: 'Belum ada blok',
-              subtitle: 'Tambahkan blok kebun untuk melihat ringkasan',
-            )
-          else
-            ..._ringkasanBlok.map((blok) {
-              final pendapatan = (blok['total_pendapatan'] as num).toDouble();
-              final pengeluaran = (blok['total_pengeluaran'] as num).toDouble();
-              final labaBlok = pendapatan - pengeluaran;
-              final berat = (blok['total_berat'] as num).toDouble();
-
-              return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                            child: Text(
-                              (blok['nama_blok'] as String)[0].toUpperCase(),
-                              style: TextStyle(fontWeight: FontWeight.bold, color: theme.colorScheme.primary),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              blok['nama_blok'] as String,
-                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: labaBlok >= 0 ? Colors.green.withValues(alpha: 0.15) : Colors.red.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              '${labaBlok >= 0 ? '+' : '-'}${formatRupiahRingkas(labaBlok.abs())}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: labaBlok >= 0 ? warnaTeks(context, Colors.green) : warnaTeks(context, Colors.red),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          _BlokInfoChip(icon: Icons.scale, label: '${formatAngka(berat)} kg'),
-                          const SizedBox(width: 8),
-                          _BlokInfoChip(icon: Icons.arrow_upward, label: formatRupiahRingkas(pendapatan), color: warnaTeks(context, Colors.green)),
-                          const SizedBox(width: 8),
-                          _BlokInfoChip(icon: Icons.arrow_downward, label: formatRupiahRingkas(pengeluaran), color: warnaTeks(context, Colors.red)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
         ],
       ),
     );
   }
-}
 
-class _MiniStat extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _MiniStat({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _terbaru(List<Catatan> catatan) {
+    final w = context.warna;
+    final p = periodeAktif.value;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 12)),
-        const SizedBox(height: 2),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14)),
+        const Padding(padding: EdgeInsets.only(right: 12), child: Gagang()),
+        JudulBagian(
+          'Catatan terbaru',
+          kanan: TombolIkon(Gambar.cari, label: 'Cari catatan', onTap: () => bukaCari(context)),
         ),
+        if (catatan.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 24, 12, 24),
+            child: Text(
+              'Belum ada catatan di ${p.kalimat}.',
+              textAlign: TextAlign.center,
+              style: huruf(16, warna: w.redup),
+            ),
+          ),
+        for (final c in catatan)
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: BarisCatatan(
+              c,
+              ket: '${c.namaBlok}, ${p.satuBulan ? tanggalSingkat(c.tanggal) : tanggalRingkas(c.tanggal)}',
+              ketNominal: c.panen != null ? '${formatAngka(c.panen!.beratKg)} kg' : '',
+              onTap: () => ubahCatatan(context, c),
+            ),
+          ),
       ],
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBgColor;
-  final String title;
-  final String value;
-
-  const _StatCard({
-    required this.icon,
-    required this.iconColor,
-    required this.iconBgColor,
-    required this.title,
-    required this.value,
+/// Satu langkah memulai. Tidak bisa diketuk bila [onTap] kosong.
+class _Langkah extends StatelessWidget {
+  const _Langkah({
+    required this.nomor,
+    required this.judul,
+    required this.ket,
+    required this.onTap,
+    this.sekarang = false,
+    this.selesai = false,
   });
 
+  final int nomor;
+  final String judul;
+  final String ket;
+  final VoidCallback? onTap;
+  final bool sekarang;
+  final bool selesai;
+
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: iconBgColor,
-                borderRadius: BorderRadius.circular(10),
+    final w = context.warna;
+    final (latarSelesai, isiSelesai) = w.rona(Rona.hijau);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Ketuk(
+        onTap: onTap,
+        latar: w.kartu,
+        sudut: 22,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+          child: Row(
+            spacing: 14,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selesai
+                      ? latarSelesai
+                      : sekarang
+                      ? w.isi
+                      : w.kolom,
+                  shape: BoxShape.circle,
+                ),
+                child: selesai
+                    ? Ikon(Gambar.centang, ukuran: 22, warna: isiSelesai, tebal: 2.2)
+                    : Text(
+                        '$nomor',
+                        style: huruf(18, berat: tebal, warna: sekarang ? w.diIsi : w.redup),
+                      ),
               ),
-              child: Icon(icon, color: iconColor, size: 22),
-            ),
-            const SizedBox(height: 12),
-            Text(title, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BlokInfoChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color? color;
-
-  const _BlokInfoChip({required this.icon, required this.label, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: color ?? Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                label,
-                style: TextStyle(fontSize: 11, color: color ?? Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500),
-                overflow: TextOverflow.ellipsis,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      judul,
+                      style: huruf(17, berat: sedang, warna: w.tinta),
+                    ),
+                    Text(ket, style: huruf(14, warna: w.redup)),
+                  ],
+                ),
               ),
-            ),
-          ],
+              if (onTap != null) Ikon(Gambar.kanan, ukuran: 20, warna: w.redup, tebal: 2),
+            ],
+          ),
         ),
       ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _EmptyState({required this.icon, required this.title, required this.subtitle});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        children: [
-          Icon(icon, size: 56, color: Theme.of(context).colorScheme.outlineVariant),
-          const SizedBox(height: 16),
-          Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 4),
-          Text(subtitle, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant), textAlign: TextAlign.center),
-        ],
-      ),
-    );
-  }
-}
-
-class _Section extends StatelessWidget {
-  final String title;
-  final String? subtitle;
-  final Widget child;
-
-  const _Section({required this.title, this.subtitle, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-            if (subtitle != null)
-              Text(subtitle!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 16),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Legend extends StatelessWidget {
-  final Color color;
-  final String label;
-
-  const _Legend({required this.color, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 6),
-        Flexible(child: Text(label, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
-      ],
     );
   }
 }
