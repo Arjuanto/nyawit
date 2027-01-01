@@ -1,6 +1,7 @@
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../database/database_helper.dart';
+import '../utils/angka.dart';
 
 class PdfService {
   static final PdfService instance = PdfService._();
@@ -53,7 +54,7 @@ class PdfService {
         build: (context) => [
           _buildSummaryRow([
             _SummaryItem('Total Panen', '${filtered.length} kali'),
-            _SummaryItem('Total Berat', '${totalBerat.toStringAsFixed(1)} Kg'),
+            _SummaryItem('Total Berat', '${formatAngka(totalBerat)} kg'),
             _SummaryItem('Total Pendapatan', _formatRupiah(totalPendapatan)),
           ]),
           pw.SizedBox(height: 16),
@@ -79,7 +80,7 @@ class PdfService {
                   '${i + 1}',
                   blokMap[p.blokId] ?? '-',
                   _formatTanggal(p.tanggalPanen),
-                  p.beratKg.toStringAsFixed(1),
+                  formatAngka(p.beratKg),
                   _formatRupiah(p.hargaPerKg),
                   _formatRupiah(p.totalPendapatan),
                 ];
@@ -210,7 +211,7 @@ class PdfService {
         footer: (context) => _buildFooter(context),
         build: (context) => [
           _buildSummaryRow([
-            _SummaryItem('Total Panen', '${totalBerat.toStringAsFixed(1)} Kg'),
+            _SummaryItem('Total Panen', '${formatAngka(totalBerat)} kg'),
             _SummaryItem('Pendapatan', _formatRupiah(totalPendapatan)),
             _SummaryItem('Pengeluaran', _formatRupiah(totalPengeluaran)),
           ]),
@@ -263,7 +264,7 @@ class PdfService {
               return [
                 '${i + 1}',
                 r['nama_blok'] as String,
-                (r['total_berat'] as num).toDouble().toStringAsFixed(1),
+                formatAngka((r['total_berat'] as num).toDouble()),
                 _formatRupiah(pendapatan),
                 _formatRupiah(pengeluaran),
                 _formatRupiah(blokLaba),
